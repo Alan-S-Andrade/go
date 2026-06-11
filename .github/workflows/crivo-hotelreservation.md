@@ -60,16 +60,19 @@ tools:
 # ---------------------------------------------------------------------------
 pre-steps:
   - name: Bootstrap Crivo + benchmarking toolchain
+    env:
+      CRIVO_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.COPILOT_GITHUB_TOKEN || github.token }}
     run: |
       set -euo pipefail
       echo "🔧 Bootstrapping Crivo HotelReservation toolchain..."
 
-      # 1. Python environment + Crivo
+      # 1. Python environment + Crivo (private repo -> authenticated clone;
+      #    pre-steps run before gh-aw configures git credentials).
       python3 -m venv /tmp/crivo-venv
       source /tmp/crivo-venv/bin/activate
       pip install --quiet pydantic click pyyaml tomli_w
       if [ ! -d /tmp/crivo ]; then
-        git clone --depth 1 https://github.com/msr-central/crivo.git /tmp/crivo
+        git clone --depth 1 "https://x-access-token:${CRIVO_TOKEN}@github.com/msr-central/crivo.git" /tmp/crivo
       fi
       pip install --quiet -e /tmp/crivo
 
