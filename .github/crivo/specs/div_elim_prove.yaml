@@ -1,0 +1,132 @@
+name: div-elim-prove
+kind: ssa_peephole
+
+repo:
+  path: ~/go
+  branch: master
+
+goal:
+  description: >
+    In prove.go's simplifyBlock, eliminate unsigned division/modulo when the
+    dividend is provably less than the divisor (x/y → 0, x%y → x).
+    Handle OpDiv64u, OpDiv32u, OpDiv16u, OpDiv8u, OpMod64u, OpMod32u,
+    OpMod16u, OpMod8u. Look at how simplifyBlock already handles the
+    signed-to-unsigned division conversion for reference on where to hook
+    and what APIs are available for checking proven ordering relations.
+  target_file: src/cmd/compile/internal/ssa/prove.go
+
+patch:
+  generator: copilot_cli
+  max_iterations: 3
+  max_files_changed: 5
+  max_lines_changed: 300
+
+allowed_files:
+  - src/cmd/compile/internal/ssa/**
+  - test/**
+
+forbidden_files:
+  - src/runtime/**
+  - src/cmd/link/**
+  - src/internal/abi/**
+
+validation:
+  baseline:
+    build:
+      command: cd src && GOMAXPROCS=1 ./make.bash
+    tests:
+      - cd src && ../bin/go test cmd/compile/internal/ssa
+
+  patched:
+    build:
+      command: cd src && GOMAXPROCS=1 ./make.bash
+    tests:
+      - cd src && ../bin/go test cmd/compile/internal/ssa
+      - cd src && ../bin/go test cmd/compile/internal/test
+
+  optimization_firing:
+    kind: asm_absence
+    command: cd src && ../bin/go tool compile -S {fixture_path}
+    debug_command: cd src && ../bin/go tool compile -d=ssa/prove/debug=3 -S {fixture_path}
+    forbidden_patterns:
+      - IDIVQ
+      - DIVQ
+      - DIVL
+    fixture_path: /tmp/crivo/div_elim_case.go
+    fixture_prompt: >
+      Write a Go file (package opt) with functions where unsigned division or
+      modulo can be eliminated because the dividend is provably less than the
+      divisor. IMPORTANT: both dividend and divisor must be FUNCTION PARAMETERS,
+      not constants. The compiler already folds constant divisors at compile time.
+
+      Use this exact pattern:
+
+        func divLess(x, y uint32) uint32 { if x < y { return x / y }; return x }
+        func modLess(x, y uint32) uint32 { if x < y { return x % y }; return 0 }
+
+      Inside the if-branch, x < y is proven, so x/y is always 0 and x%y is
+      always x. But the baseline compiler still emits DIVL for these.
+
+      Include 3-4 functions using uint64/uint32/uint16/uint8.
+      Do NOT use constant divisors like x/100 — those get constant-folded.
+    baseline_command: cd src && ../bin/go tool compile -S {fixture_path}
+    proof_hint: >
+      The fixture's parameters have full unsigned range individually. The fact
+      that dividend < divisor is established by a dominating branch condition
+      (if x < y), not by constants or bitmasks. A solution using only per-value
+      min/max bounds (e.g. limits[v].umax) will NOT eliminate division in the
+      fixture. Before patching, identify ALL mechanisms in simplifyBlock's
+      factsTable that can represent ordering relations between two values
+      (not just individual numeric bounds on a single value).
+
+  differential:
+    enabled: true
+
+  benchmarks:
+    enabled: true
+    commands:
+      - cd src && ../bin/go test -bench=. cmd/compile/internal/ssa
+    max_runtime_regression_pct: 1.0
+    max_compile_time_regression_pct: 2.0
+    max_binary_size_regression_pct: 1.0
+
+  style:
+    enabled: true
+    tool: goimports
+    command: goimports -l src/cmd/compile/internal/ssa/
+
+  quality:
+    enabled: true
+    command: cd src && ../bin/go vet cmd/compile/internal/ssa
+    staticcheck_command: "true"
+
+  security:
+    enabled: true
+    govulncheck_command: cd src && GOPATH=/tmp/crivo-gopath ../bin/go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./cmd/compile/internal/ssa/...
+    gosec_command: "true"
+    advisory_only: false
+
+  race_detection:
+    enabled: true
+    command: cd src && ../bin/go test -race -count=1 cmd/compile/internal/ssa
+    timeout: 10m
+
+acceptance:
+  require:
+    - PolicyEvidence
+    - BuildEvidence
+    - TestEvidence
+    - StyleEvidence
+    - QualityEvidence
+    - SecurityEvidence
+    - RaceEvidence
+    - OptimizationFiringEvidence
+    - DifferentialEvidence
+    - BenchmarkEvidence
+
+human_review:
+  require_if:
+    - touches_runtime
+    - touches_linker
+    - benchmark_noisy
+    - max_iterations_exhausted

@@ -1,0 +1,112 @@
+name: bce-nondom-prove
+kind: bounds_check_elimination
+
+repo:
+  path: ~/go
+  branch: master
+
+goal:
+  description: >
+    The prove pass in prove.go cannot eliminate bounds checks when the
+    length fact is established through non-dominating control flow paths
+    (golang/go#78946). Additionally, fallthrough in switch statements
+    breaks BCE reasoning (golang/go#78390). Extend the fact table or
+    the branch analysis to propagate slice length facts through Phi
+    nodes at join points after if-else-if chains and switch fallthrough.
+  target_file: src/cmd/compile/internal/ssa/prove.go
+  context_functions:
+    - prove
+    - addBranchRestrictions
+    - addLocalFacts
+    - addLocalFactsPhi
+    - flowLimit
+
+patch:
+  generator: copilot_cli
+  max_iterations: 3
+  max_files_changed: 3
+  max_lines_changed: 300
+
+allowed_files:
+  - src/cmd/compile/internal/ssa/**
+
+forbidden_files:
+  - src/runtime/**
+
+validation:
+  baseline:
+    build:
+      command: cd src && GOMAXPROCS=1 ./make.bash
+    tests:
+      - cd src && ../bin/go test cmd/compile/internal/ssa
+
+  patched:
+    build:
+      command: cd src && GOMAXPROCS=1 ./make.bash
+    tests:
+      - cd src && ../bin/go test cmd/compile/internal/ssa
+
+  optimization_firing:
+    kind: asm_absence
+    command: cd src && ../bin/go tool compile -S {fixture_path}
+    debug_command: cd src && ../bin/go tool compile -d=ssa/prove/debug=3 -S {fixture_path}
+    accept_partial_improvement: true
+    forbidden_patterns:
+      - runtime.panicBounds
+      - runtime.panicIndex
+    fixture_path: /tmp/crivo/bce_nondom_case.go
+    fixture_prompt: >
+      Write a Go file with functions where bounds checks should be
+      eliminated but are not. Target two patterns: (1) if-else-if chains
+      where a slice is resized in one branch and allocated in another,
+      then accessed after the join point (golang/go#78946); (2) switch
+      with fallthrough where each case accesses a slice index known to be
+      in bounds from the case condition (golang/go#78390).
+    baseline_command: cd src && ../bin/go tool compile -S {fixture_path}
+    proof_hint: >
+      The fixture uses if-else-if chains and switch-fallthrough where the
+      slice length is proven in one branch but the access happens AFTER the
+      join point (in a block that is not dominated by the proving branch).
+      The current prove pass only propagates facts along dominating edges.
+      To eliminate these bounds checks, you must propagate length facts
+      through Phi nodes at control-flow join points. Look at how
+      addLocalFacts and flowLimit handle existing bounds, and where Phi
+      values could carry proven length information forward.
+
+  differential:
+    enabled: true
+
+  benchmarks:
+    enabled: false
+
+  style:
+    enabled: true
+    tool: goimports
+    command: goimports -l src/cmd/compile/internal/ssa/
+
+  quality:
+    enabled: true
+    command: cd src && ../bin/go vet cmd/compile/internal/ssa
+    staticcheck_command: "true"
+
+  security:
+    enabled: true
+    govulncheck_command: cd src && GOPATH=/tmp/crivo-gopath ../bin/go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./cmd/compile/internal/ssa/...
+    gosec_command: "true"
+
+  race_detection:
+    enabled: true
+    command: cd src && ../bin/go test -race -count=1 cmd/compile/internal/ssa
+    timeout: 10m
+
+acceptance:
+  require:
+    - PolicyEvidence
+    - BuildEvidence
+    - TestEvidence
+    - StyleEvidence
+    - QualityEvidence
+    - SecurityEvidence
+    - RaceEvidence
+    - OptimizationFiringEvidence
+    - DifferentialEvidence

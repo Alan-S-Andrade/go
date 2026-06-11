@@ -1,0 +1,118 @@
+name: branchelim-cmov
+kind: ssa_peephole
+
+repo:
+  path: ~/go
+  branch: master
+
+goal:
+  description: >
+    The branchelim pass converts diamond-pattern if-else blocks to
+    CondSelect (CMOV) when both branches assign to the same variable.
+    However, early-return patterns like `if a < b { return a }; return b`
+    produce two return blocks instead of a Phi join, so branchelim skips
+    them (golang/go#27780). The builtin min/max already lower to CMOV via
+    a different path, but user-written equivalents emit conditional jumps.
+    Extend branchelim to recognize two-return diamond patterns and convert
+    them to CondSelect + single return.
+  target_file: src/cmd/compile/internal/ssa/branchelim.go
+
+patch:
+  generator: copilot_cli
+  max_iterations: 3
+  max_files_changed: 3
+  max_lines_changed: 300
+
+allowed_files:
+  - src/cmd/compile/internal/ssa/**
+
+forbidden_files:
+  - src/runtime/**
+  - src/cmd/link/**
+
+validation:
+  baseline:
+    build:
+      command: cd src && GOMAXPROCS=1 ./make.bash
+    tests:
+      - cd src && ../bin/go test cmd/compile/internal/ssa
+
+  patched:
+    build:
+      command: cd src && GOMAXPROCS=1 ./make.bash
+    tests:
+      - cd src && ../bin/go test cmd/compile/internal/ssa
+
+  optimization_firing:
+    kind: asm_absence
+    command: cd src && ../bin/go tool compile -S {fixture_path}
+    debug_command: cd src && ../bin/go tool compile -d=ssa/branchelim/debug=3 -S {fixture_path}
+    fixture_path: /tmp/crivo/branchelim_case.go
+    fixture_prompt: >
+      Write a Go file (package branch) with functions that use early-return
+      if/else patterns for min, max, abs, and clamp — NOT the builtin
+      min/max. Use //go:noinline on each function. These patterns currently
+      compile to CMP + conditional jump. After the optimization, they
+      should use CMOV (conditional move) instead of branching.
+    forbidden_patterns:
+      - JLE
+      - JGE
+      - JL
+      - JG
+    baseline_command: cd src && ../bin/go tool compile -S {fixture_path}
+    proof_hint: >
+      The fixture uses early-return if/else patterns like
+      `func myMin(a, b int) int { if a < b { return a }; return b }`.
+      The current branchelim pass only converts diamond-pattern blocks
+      where both branches assign to a Phi value in a single successor.
+      The early-return pattern produces TWO separate ReturnBlock
+      successors instead of a Phi join, so branchelim skips them.
+      Before patching, understand how branchelim.go detects diamond
+      patterns (look for canCondSelect, the successors check, and how
+      Phi values are identified). Then extend the detection to recognize
+      the two-return-block variant and rewrite it to CondSelect + single
+      return.
+
+  differential:
+    enabled: true
+
+  benchmarks:
+    enabled: true
+    commands:
+      - cd src && ../bin/go test -bench=. cmd/compile/internal/ssa
+    max_runtime_regression_pct: 1.0
+    max_compile_time_regression_pct: 2.0
+    max_binary_size_regression_pct: 1.0
+
+  style:
+    enabled: true
+    tool: goimports
+    command: goimports -l src/cmd/compile/internal/ssa/
+
+  quality:
+    enabled: true
+    command: cd src && ../bin/go vet cmd/compile/internal/ssa
+    staticcheck_command: "true"
+
+  security:
+    enabled: true
+    govulncheck_command: cd src && GOPATH=/tmp/crivo-gopath ../bin/go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./cmd/compile/internal/ssa/...
+    gosec_command: "true"
+
+  race_detection:
+    enabled: true
+    command: cd src && ../bin/go test -race -count=1 cmd/compile/internal/ssa
+    timeout: 10m
+
+acceptance:
+  require:
+    - PolicyEvidence
+    - BuildEvidence
+    - TestEvidence
+    - StyleEvidence
+    - QualityEvidence
+    - SecurityEvidence
+    - RaceEvidence
+    - OptimizationFiringEvidence
+    - DifferentialEvidence
+    - BenchmarkEvidence

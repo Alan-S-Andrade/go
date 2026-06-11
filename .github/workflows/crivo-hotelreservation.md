@@ -59,22 +59,15 @@ tools:
 # run stays well under the Copilot API effective-token cap.
 # ---------------------------------------------------------------------------
 pre-steps:
-  - name: Bootstrap Crivo + benchmarking toolchain
-    env:
-      CRIVO_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.COPILOT_GITHUB_TOKEN || github.token }}
+  - name: Bootstrap benchmarking toolchain
     run: |
       set -euo pipefail
-      echo "🔧 Bootstrapping Crivo HotelReservation toolchain..."
+      echo "🔧 Bootstrapping HotelReservation benchmarking toolchain..."
 
-      # 1. Python environment + Crivo (private repo -> authenticated clone;
-      #    pre-steps run before gh-aw configures git credentials).
+      # 1. Python environment (pyyaml is used by the agent to parse the spec).
       python3 -m venv /tmp/crivo-venv
       source /tmp/crivo-venv/bin/activate
-      pip install --quiet pydantic click pyyaml tomli_w
-      if [ ! -d /tmp/crivo ]; then
-        git clone --depth 1 "https://x-access-token:${CRIVO_TOKEN}@github.com/msr-central/crivo.git" /tmp/crivo
-      fi
-      pip install --quiet -e /tmp/crivo
+      pip install --quiet pyyaml
 
       # 2. Go analysis tools
       echo "📦 Installing Go analysis tools..."
@@ -324,7 +317,7 @@ post-steps:
       cp /tmp/crivo-hr/binary_sizes.json /tmp/crivo-hr-report/ 2>/dev/null || true
 
       REPORT=/tmp/crivo-hr-report/report.md
-      python3 /tmp/crivo/scripts/hotelreservation_perf_report.py /tmp/crivo-hr-report --output "$REPORT" 2>/dev/null || true
+      python3 "$GITHUB_WORKSPACE/.github/crivo/scripts/hotelreservation_perf_report.py" /tmp/crivo-hr-report --output "$REPORT" 2>/dev/null || true
 
       # Assemble the issue body (consumed by the companion crivo-hr-file-issue workflow).
       BODY=/tmp/crivo-hr-report/issue_body.md
@@ -387,8 +380,9 @@ builds or benchmarks yourself wastes the token budget and is unnecessary.
 - **Go branch**: ${{ inputs.go_branch }}
 - **Repository**: ${{ github.repository }}
 
-The toolchain, Crivo (at `/tmp/crivo`), wrk2, and DeathStarBench (at `/tmp/dsb`)
-have already been installed for you by a setup step.
+The toolchain, wrk2, and DeathStarBench (at `/tmp/dsb`) have already been
+installed for you by a setup step. The Crivo specs are vendored into this
+repository under `.github/crivo/specs/`.
 
 ## Step 1: Read and parse the spec
 
@@ -396,15 +390,10 @@ Locate and read the spec, then extract the key fields:
 
 ```bash
 set -euo pipefail
-SPEC_FILE=""
-for candidate in \
-    "/tmp/crivo/agentic-workflows/specs/${{ inputs.spec_file }}" \
-    "/tmp/crivo/specs/${{ inputs.spec_file }}"; do
-    [ -f "$candidate" ] && { SPEC_FILE="$candidate"; break; }
-done
-if [ -z "$SPEC_FILE" ]; then
+SPEC_FILE="$GITHUB_WORKSPACE/.github/crivo/specs/${{ inputs.spec_file }}"
+if [ ! -f "$SPEC_FILE" ]; then
     echo "ERROR: Spec not found: ${{ inputs.spec_file }}"
-    find /tmp/crivo -name "*.yaml" -path "*/specs/*" 2>/dev/null | head -20
+    ls "$GITHUB_WORKSPACE/.github/crivo/specs/" 2>/dev/null
     exit 1
 fi
 echo "Spec: $SPEC_FILE"
