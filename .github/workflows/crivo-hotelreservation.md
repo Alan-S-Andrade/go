@@ -35,6 +35,10 @@ on:
 permissions:
   contents: read
 engine: copilot
+# Build/perf/wrk2 require real hardware: a self-hosted runner with an accessible
+# hardware PMU (for `sudo perf stat`) and enough cores to drive the wrk2 load.
+# GitHub-hosted runners expose no PMU and too few cores, so perf/wrk2 yield no data.
+runs-on: linux-x86
 # The agent only edits source files; gh-aw requires the agent job to be
 # read-only. All building, testing, gates, and benchmarking run as deterministic
 # post-steps (NOT through the model). The perf report is written to the job
