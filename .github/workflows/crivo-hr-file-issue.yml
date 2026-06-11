@@ -1,0 +1,58 @@
+# Companion to the "Crivo HotelReservation E2E Pipeline" agentic workflow.
+# That workflow's agent job is forced read-only by gh-aw, so it cannot file an
+# issue itself. It instead uploads a `crivo-hr-results` artifact containing the
+# assembled issue title/body. This workflow runs on its completion and files the
+# issue with normal (issues: write) permissions — fully deterministic, no agent.
+name: Crivo HR — File Perf Issue
+on:
+  workflow_run:
+    workflows: ["Crivo HotelReservation E2E Pipeline"]
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+  issues: write
+jobs:
+  file-issue:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download results artifact
+        id: dl
+        uses: actions/download-artifact@v4
+        with:
+          name: crivo-hr-results
+          path: results
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+        continue-on-error: true
+
+      - name: Create issue from report
+        if: steps.dl.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          TITLE_FILE=results/issue_title.txt
+          BODY_FILE=results/issue_body.md
+          if [ ! -f "$TITLE_FILE" ] || [ ! -f "$BODY_FILE" ]; then
+            echo "No issue title/body in artifact — nothing to file."
+            exit 0
+          fi
+          TITLE="$(head -1 "$TITLE_FILE")"
+          printf '\n---\n*Filed by crivo-hr-file-issue from run %s*\n' "$RUN_URL" >> "$BODY_FILE"
+
+          ensure_label () {
+            gh label create "$1" --repo "$REPO" --color "$2" --force >/dev/null 2>&1 || true
+          }
+          ensure_label crivo 5319e7
+          ensure_label hotelreservation 0e8a16
+          ensure_label benchmark 1d76db
+          ensure_label performance fbca04
+
+          gh issue create \
+            --repo "$REPO" \
+            --title "$TITLE" \
+            --label crivo --label hotelreservation --label benchmark --label performance \
+            --body-file "$BODY_FILE"

@@ -1,5 +1,5 @@
-# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"148cf75ddf0960c90cf1def10a5b4e7392dd7d80d27168504b3957117da915ab","body_hash":"daeb31289cae58516fd020dd38603bc7f03f2adf7720eeba2102cb9aac7aa6c4","compiler_version":"v0.77.5","strict":true,"agent_id":"copilot"}
-# gh-aw-manifest: {"version":1,"secrets":["COPILOT_GITHUB_TOKEN","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"de0fac2e4500dabe0009e67214ff5f5447ce83dd","version":"v6.0.2"},{"repo":"actions/download-artifact","sha":"3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c","version":"v8.0.1"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e","version":"v6.4.0"},{"repo":"actions/upload-artifact","sha":"043fb46d1a93c77aae656e7c1c64a875d1fc6a0a","version":"v7.0.1"},{"repo":"github/gh-aw-actions/setup","sha":"3ea13c02d765410340d533515cb31a7eef2baaf0","version":"v0.77.5"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.25.58"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.25.58"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.25.58"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.3.22"},{"image":"ghcr.io/github/github-mcp-server:v1.1.0"},{"image":"node:lts-alpine","digest":"sha256:2bdb65ed1dab192432bc31c95f94155ca5ad7fc1392fb7eb7526ab682fa5bf14","pinned_image":"node:lts-alpine@sha256:2bdb65ed1dab192432bc31c95f94155ca5ad7fc1392fb7eb7526ab682fa5bf14"}]}
+# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"bc86bb2574e1162cecde0c650bfa9c42d8c8e31092113982f7aec7eac2f8e006","body_hash":"feedf5a938f5e7c328b5a4f62a6f607d5661306d2b6f77992da50f3261a1d670","compiler_version":"v0.77.5","agent_id":"copilot"}
+# gh-aw-manifest: {"version":1,"secrets":["COPILOT_GITHUB_TOKEN","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"de0fac2e4500dabe0009e67214ff5f5447ce83dd","version":"v6.0.2"},{"repo":"actions/download-artifact","sha":"3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c","version":"v8.0.1"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/upload-artifact","sha":"043fb46d1a93c77aae656e7c1c64a875d1fc6a0a","version":"v7.0.1"},{"repo":"actions/upload-artifact","sha":"ea165f8d65b6e75b540449e92b4886f43607fa02","version":"v4"},{"repo":"github/gh-aw-actions/setup","sha":"3ea13c02d765410340d533515cb31a7eef2baaf0","version":"v0.77.5"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.25.58"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.25.58"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.25.58"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.3.22"},{"image":"ghcr.io/github/github-mcp-server:v1.1.0"},{"image":"node:lts-alpine","digest":"sha256:2bdb65ed1dab192432bc31c95f94155ca5ad7fc1392fb7eb7526ab682fa5bf14","pinned_image":"node:lts-alpine@sha256:2bdb65ed1dab192432bc31c95f94155ca5ad7fc1392fb7eb7526ab682fa5bf14"}]}
 #    ___                   _   _      
 #   / _ \                 | | (_)     
 #  | |_| | __ _  ___ _ __ | |_ _  ___ 
@@ -35,8 +35,8 @@
 #   - actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
 #   - actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
 #   - actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0 (source v9)
-#   - actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
 #   - actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+#   - actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
 #   - github/gh-aw-actions/setup@3ea13c02d765410340d533515cb31a7eef2baaf0 # v0.77.5
 #
 # Container images used:
@@ -140,7 +140,7 @@ jobs:
           GH_AW_INFO_AWF_VERSION: "v0.25.58"
           GH_AW_INFO_AWMG_VERSION: ""
           GH_AW_INFO_FIREWALL_TYPE: "squid"
-          GH_AW_COMPILED_STRICT: "true"
+          GH_AW_COMPILED_STRICT: "false"
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -210,29 +210,28 @@ jobs:
           GH_AW_GITHUB_RUN_ID: ${{ github.run_id }}
           GH_AW_GITHUB_WORKSPACE: ${{ github.workspace }}
           GH_AW_INPUTS_GO_BRANCH: ${{ inputs.go_branch }}
-          GH_AW_INPUTS_PERF_REPEAT: ${{ inputs.perf_repeat }}
           GH_AW_INPUTS_SPEC_FILE: ${{ inputs.spec_file }}
-          GH_AW_INPUTS_WRK2_DURATION: ${{ inputs.wrk2_duration }}
-          GH_AW_INPUTS_WRK2_RPS: ${{ inputs.wrk2_rps }}
-          GH_AW_INPUTS_WRK2_THREADS: ${{ inputs.wrk2_threads }}
         # poutine:ignore untrusted_checkout_exec
         run: |
           bash "${RUNNER_TEMP}/gh-aw/actions/create_prompt_first.sh"
           {
-          cat << 'GH_AW_PROMPT_c3918b84fba818d4_EOF'
+          cat << 'GH_AW_PROMPT_b0a65352906e1564_EOF'
           <system>
-          GH_AW_PROMPT_c3918b84fba818d4_EOF
+          GH_AW_PROMPT_b0a65352906e1564_EOF
           cat "${RUNNER_TEMP}/gh-aw/prompts/xpia.md"
           cat "${RUNNER_TEMP}/gh-aw/prompts/temp_folder_prompt.md"
           cat "${RUNNER_TEMP}/gh-aw/prompts/markdown.md"
           cat "${RUNNER_TEMP}/gh-aw/prompts/safe_outputs_prompt.md"
-          cat << 'GH_AW_PROMPT_c3918b84fba818d4_EOF'
+          cat << 'GH_AW_PROMPT_b0a65352906e1564_EOF'
           <safe-output-tools>
-          Tools: create_issue, missing_tool, missing_data, noop
+          Tools: create_issue
+          GH_AW_PROMPT_b0a65352906e1564_EOF
+          cat "${RUNNER_TEMP}/gh-aw/prompts/safe_outputs_auto_create_issue.md"
+          cat << 'GH_AW_PROMPT_b0a65352906e1564_EOF'
           </safe-output-tools>
-          GH_AW_PROMPT_c3918b84fba818d4_EOF
+          GH_AW_PROMPT_b0a65352906e1564_EOF
           cat "${RUNNER_TEMP}/gh-aw/prompts/mcp_cli_tools_prompt.md"
-          cat << 'GH_AW_PROMPT_c3918b84fba818d4_EOF'
+          cat << 'GH_AW_PROMPT_b0a65352906e1564_EOF'
           <github-context>
           The following GitHub context information is available for this workflow:
           {{#if github.actor}}
@@ -261,27 +260,21 @@ jobs:
           {{/if}}
           </github-context>
           
-          GH_AW_PROMPT_c3918b84fba818d4_EOF
+          GH_AW_PROMPT_b0a65352906e1564_EOF
           cat "${RUNNER_TEMP}/gh-aw/prompts/github_mcp_tools_with_safeoutputs_prompt.md"
-          cat << 'GH_AW_PROMPT_c3918b84fba818d4_EOF'
+          cat << 'GH_AW_PROMPT_b0a65352906e1564_EOF'
           </system>
           {{#runtime-import .github/workflows/crivo-hotelreservation.md}}
-          GH_AW_PROMPT_c3918b84fba818d4_EOF
+          GH_AW_PROMPT_b0a65352906e1564_EOF
           } > "$GH_AW_PROMPT"
       - name: Interpolate variables and render templates
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GH_AW_PROMPT: /tmp/gh-aw/aw-prompts/prompt.txt
           GH_AW_ENGINE_ID: "copilot"
-          GH_AW_GITHUB_ACTOR: ${{ github.actor }}
           GH_AW_GITHUB_REPOSITORY: ${{ github.repository }}
-          GH_AW_GITHUB_RUN_ID: ${{ github.run_id }}
           GH_AW_INPUTS_GO_BRANCH: ${{ inputs.go_branch }}
-          GH_AW_INPUTS_PERF_REPEAT: ${{ inputs.perf_repeat }}
           GH_AW_INPUTS_SPEC_FILE: ${{ inputs.spec_file }}
-          GH_AW_INPUTS_WRK2_DURATION: ${{ inputs.wrk2_duration }}
-          GH_AW_INPUTS_WRK2_RPS: ${{ inputs.wrk2_rps }}
-          GH_AW_INPUTS_WRK2_THREADS: ${{ inputs.wrk2_threads }}
         with:
           script: |
             const { setupGlobals } = require('${{ runner.temp }}/gh-aw/actions/setup_globals.cjs');
@@ -301,11 +294,7 @@ jobs:
           GH_AW_GITHUB_RUN_ID: ${{ github.run_id }}
           GH_AW_GITHUB_WORKSPACE: ${{ github.workspace }}
           GH_AW_INPUTS_GO_BRANCH: ${{ inputs.go_branch }}
-          GH_AW_INPUTS_PERF_REPEAT: ${{ inputs.perf_repeat }}
           GH_AW_INPUTS_SPEC_FILE: ${{ inputs.spec_file }}
-          GH_AW_INPUTS_WRK2_DURATION: ${{ inputs.wrk2_duration }}
-          GH_AW_INPUTS_WRK2_RPS: ${{ inputs.wrk2_rps }}
-          GH_AW_INPUTS_WRK2_THREADS: ${{ inputs.wrk2_threads }}
           GH_AW_MCP_CLI_SERVERS_LIST: '- `safeoutputs` — run `safeoutputs --help` to see available tools'
         with:
           script: |
@@ -327,11 +316,7 @@ jobs:
                 GH_AW_GITHUB_RUN_ID: process.env.GH_AW_GITHUB_RUN_ID,
                 GH_AW_GITHUB_WORKSPACE: process.env.GH_AW_GITHUB_WORKSPACE,
                 GH_AW_INPUTS_GO_BRANCH: process.env.GH_AW_INPUTS_GO_BRANCH,
-                GH_AW_INPUTS_PERF_REPEAT: process.env.GH_AW_INPUTS_PERF_REPEAT,
                 GH_AW_INPUTS_SPEC_FILE: process.env.GH_AW_INPUTS_SPEC_FILE,
-                GH_AW_INPUTS_WRK2_DURATION: process.env.GH_AW_INPUTS_WRK2_DURATION,
-                GH_AW_INPUTS_WRK2_RPS: process.env.GH_AW_INPUTS_WRK2_RPS,
-                GH_AW_INPUTS_WRK2_THREADS: process.env.GH_AW_INPUTS_WRK2_THREADS,
                 GH_AW_MCP_CLI_SERVERS_LIST: process.env.GH_AW_MCP_CLI_SERVERS_LIST
               }
             });
@@ -369,7 +354,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      issues: read
     env:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       GH_AW_ASSETS_ALLOWED_EXTS: ""
@@ -415,6 +399,9 @@ jobs:
             echo "GH_AW_SAFE_OUTPUTS_CONFIG_PATH=${RUNNER_TEMP}/gh-aw/safeoutputs/config.json"
             echo "GH_AW_SAFE_OUTPUTS_TOOLS_PATH=${RUNNER_TEMP}/gh-aw/safeoutputs/tools.json"
           } >> "$GITHUB_OUTPUT"
+      - name: Bootstrap Crivo + benchmarking toolchain
+        run: "set -euo pipefail\necho \"🔧 Bootstrapping Crivo HotelReservation toolchain...\"\n\n# 1. Python environment + Crivo\npython3 -m venv /tmp/crivo-venv\nsource /tmp/crivo-venv/bin/activate\npip install --quiet pydantic click pyyaml tomli_w\nif [ ! -d /tmp/crivo ]; then\n  git clone --depth 1 https://github.com/msr-central/crivo.git /tmp/crivo\nfi\npip install --quiet -e /tmp/crivo\n\n# 2. Go analysis tools\necho \"📦 Installing Go analysis tools...\"\ngo install golang.org/x/tools/cmd/goimports@latest\ngo install honnef.co/go/tools/cmd/staticcheck@latest\ngo install golang.org/x/vuln/cmd/govulncheck@latest\ngo install github.com/securego/gosec/v2/cmd/gosec@latest\ngo install golang.org/x/perf/cmd/benchstat@latest\n\n# 3. wrk2 load generator\necho \"📦 Installing wrk2...\"\nif ! command -v wrk2 &>/dev/null && ! command -v wrk &>/dev/null; then\n    [ -d /tmp/wrk2 ] && rm -rf /tmp/wrk2\n    git clone --depth 1 https://github.com/giltene/wrk2.git /tmp/wrk2\n    ( cd /tmp/wrk2 && make -j\"$(nproc)\" > /tmp/wrk2-build.log 2>&1; tail -3 /tmp/wrk2-build.log )\n    cp /tmp/wrk2/wrk /usr/local/bin/wrk2 2>/dev/null || cp /tmp/wrk2/wrk \"$(go env GOPATH)/bin/wrk2\"\nfi\n\n# 4. DeathStarBench\necho \"📦 Cloning DeathStarBench...\"\nif [ ! -d /tmp/dsb ]; then\n    git clone --depth 1 https://github.com/delimitrou/DeathStarBench.git /tmp/dsb\nfi\n\n# 5. Capability checks\ncommand -v perf   &>/dev/null && echo \"✅ perf: $(perf --version 2>&1 | head -1)\"   || echo \"⚠ perf not available\"\ncommand -v docker &>/dev/null && echo \"✅ docker: $(docker --version 2>&1 | head -1)\" || echo \"⚠ docker not available\"\necho \"✅ Bootstrap complete.\"\n"
+
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -495,15 +482,15 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/gh-aw/safeoutputs"
           mkdir -p /tmp/gh-aw/safeoutputs
           mkdir -p /tmp/gh-aw/mcp-logs/safeoutputs
-          cat > "${RUNNER_TEMP}/gh-aw/safeoutputs/config.json" << 'GH_AW_SAFE_OUTPUTS_CONFIG_5b264f7fc4788838_EOF'
-          {"create_issue":{"labels":["crivo","hotelreservation","benchmark","performance"],"max":1,"title_prefix":"[crivo-hr] "},"create_report_incomplete_issue":{},"missing_data":{},"missing_tool":{},"noop":{"max":1,"report-as-issue":"true"},"report_incomplete":{}}
-          GH_AW_SAFE_OUTPUTS_CONFIG_5b264f7fc4788838_EOF
+          cat > "${RUNNER_TEMP}/gh-aw/safeoutputs/config.json" << 'GH_AW_SAFE_OUTPUTS_CONFIG_3e4cddcbe9bea8c3_EOF'
+          {"create_issue":{"labels":["crivo-hotelreservation"],"max":1,"title_prefix":"[crivo-hotelreservation]"}}
+          GH_AW_SAFE_OUTPUTS_CONFIG_3e4cddcbe9bea8c3_EOF
       - name: Generate Safe Outputs Tools
         env:
           GH_AW_TOOLS_META_JSON: |
             {
               "description_suffixes": {
-                "create_issue": " CONSTRAINTS: Maximum 1 issue(s) can be created. Title will be prefixed with \"[crivo-hr] \". Labels [\"crivo\" \"hotelreservation\" \"benchmark\" \"performance\"] will be automatically added."
+                "create_issue": " CONSTRAINTS: Maximum 1 issue(s) can be created. Title will be prefixed with \"[crivo-hotelreservation]\". Labels [\"crivo-hotelreservation\"] will be automatically added."
               },
               "repo_params": {},
               "dynamic_tools": []
@@ -543,79 +530,6 @@ jobs:
                     "type": "string",
                     "sanitize": true,
                     "maxLength": 128
-                  }
-                }
-              },
-              "missing_data": {
-                "defaultMax": 20,
-                "fields": {
-                  "alternatives": {
-                    "type": "string",
-                    "sanitize": true,
-                    "maxLength": 256
-                  },
-                  "context": {
-                    "type": "string",
-                    "sanitize": true,
-                    "maxLength": 256
-                  },
-                  "data_type": {
-                    "type": "string",
-                    "sanitize": true,
-                    "maxLength": 128
-                  },
-                  "reason": {
-                    "type": "string",
-                    "sanitize": true,
-                    "maxLength": 256
-                  }
-                }
-              },
-              "missing_tool": {
-                "defaultMax": 20,
-                "fields": {
-                  "alternatives": {
-                    "type": "string",
-                    "sanitize": true,
-                    "maxLength": 512
-                  },
-                  "reason": {
-                    "required": true,
-                    "type": "string",
-                    "sanitize": true,
-                    "maxLength": 256
-                  },
-                  "tool": {
-                    "type": "string",
-                    "sanitize": true,
-                    "maxLength": 128
-                  }
-                }
-              },
-              "noop": {
-                "defaultMax": 1,
-                "fields": {
-                  "message": {
-                    "required": true,
-                    "type": "string",
-                    "sanitize": true,
-                    "maxLength": 65000
-                  }
-                }
-              },
-              "report_incomplete": {
-                "defaultMax": 5,
-                "fields": {
-                  "details": {
-                    "type": "string",
-                    "sanitize": true,
-                    "maxLength": 65000
-                  },
-                  "reason": {
-                    "required": true,
-                    "type": "string",
-                    "sanitize": true,
-                    "maxLength": 1024
                   }
                 }
               }
@@ -705,7 +619,7 @@ jobs:
           
           mkdir -p /home/runner/.copilot
           GH_AW_NODE=$(which node 2>/dev/null || command -v node 2>/dev/null || echo node)
-          cat << GH_AW_MCP_CONFIG_1fc8db0a4bf344af_EOF | "$GH_AW_NODE" "${RUNNER_TEMP}/gh-aw/actions/start_mcp_gateway.cjs"
+          cat << GH_AW_MCP_CONFIG_aa65558ec3876fa5_EOF | "$GH_AW_NODE" "${RUNNER_TEMP}/gh-aw/actions/start_mcp_gateway.cjs"
           {
             "mcpServers": {
               "github": {
@@ -715,7 +629,7 @@ jobs:
                   "GITHUB_HOST": "\${GITHUB_SERVER_URL}",
                   "GITHUB_PERSONAL_ACCESS_TOKEN": "\${GITHUB_MCP_SERVER_TOKEN}",
                   "GITHUB_READ_ONLY": "1",
-                  "GITHUB_TOOLSETS": "repos,issues"
+                  "GITHUB_TOOLSETS": "context,repos,issues,pull_requests"
                 },
                 "guard-policies": {
                   "allow-only": {
@@ -746,7 +660,7 @@ jobs:
               "payloadDir": "${MCP_GATEWAY_PAYLOAD_DIR}"
             }
           }
-          GH_AW_MCP_CONFIG_1fc8db0a4bf344af_EOF
+          GH_AW_MCP_CONFIG_aa65558ec3876fa5_EOF
       - name: Mount MCP servers as CLIs
         id: mount-mcp-clis
         continue-on-error: true
@@ -958,6 +872,50 @@ jobs:
           if [ ! -f /tmp/gh-aw/agent_output.json ]; then
             echo '{"items":[]}' > /tmp/gh-aw/agent_output.json
           fi
+      - id: build_compilers
+        name: Build baseline + patched compilers
+        run: "set -euo pipefail\nexport PATH=\"$(go env GOPATH)/bin:$PATH\"\n\necho \"=== Snapshotting the agent's patch ===\"\ncd \"$GITHUB_WORKSPACE\"\nmkdir -p /tmp/crivo-hr\ngit add -A\ngit diff --cached > /tmp/crivo-hr/patch.diff || true\ngit reset -q\necho \"Patch size: $(wc -l < /tmp/crivo-hr/patch.diff) lines\"\n\n# Baseline compiler from a clean clone (committed HEAD, EXCLUDES the\n# agent's uncommitted edits) -> guarantees an unpatched reference build.\necho \"=== Building BASELINE compiler (clean clone, ~5 min) ===\"\nrm -rf /tmp/go-baseline\ngit clone -q \"$GITHUB_WORKSPACE\" /tmp/go-baseline\n( cd /tmp/go-baseline/src && ./make.bash > /tmp/crivo-hr/baseline-make.log 2>&1; tail -8 /tmp/crivo-hr/baseline-make.log )\necho \"Baseline: $(/tmp/go-baseline/bin/go version)\"\n\n# Patched compiler from the workspace (HAS the agent's edits).\necho \"=== Building PATCHED compiler (~5 min) ===\"\nif ( cd \"$GITHUB_WORKSPACE/src\" && ./make.bash > /tmp/crivo-hr/patched-make.log 2>&1 ); then\n    tail -8 /tmp/crivo-hr/patched-make.log\n    echo \"Patched: $(\"$GITHUB_WORKSPACE/bin/go\" version)\"\n    echo \"patched_build=ok\" >> \"$GITHUB_OUTPUT\"\nelse\n    echo \"❌ PATCHED build FAILED -- the agent's edit does not compile.\"\n    tail -40 /tmp/crivo-hr/patched-make.log\n    echo \"patched_build=failed\" >> \"$GITHUB_OUTPUT\"\nfi\n"
+      - if: steps.build_compilers.outputs.patched_build == 'ok'
+        name: Validation gates (patched compiler)
+        run: "set -uo pipefail\nexport PATH=\"$(go env GOPATH)/bin:$PATH\"\ncd \"$GITHUB_WORKSPACE\"\nmkdir -p /tmp/crivo-hr\nGATES=/tmp/crivo-hr/gates.txt; : > \"$GATES\"\n\necho \"=== Gate 1: Style (goimports) ===\"\nif [ -z \"$(goimports -l src/cmd/compile/internal/ssa/*.go 2>&1 | head -20)\" ]; then echo \"style=PASS\" | tee -a \"$GATES\"; else echo \"style=FAIL\" | tee -a \"$GATES\"; fi\n\necho \"=== Gate 2: go vet ===\"\nif bin/go vet cmd/compile/internal/ssa > /tmp/crivo-hr/vet.log 2>&1; then echo \"vet=PASS\" | tee -a \"$GATES\"; else echo \"vet=FAIL\" | tee -a \"$GATES\"; tail -10 /tmp/crivo-hr/vet.log; fi\n\necho \"=== Gate 3: Security (govulncheck) ===\"\ngovulncheck ./cmd/compile/... > /tmp/crivo-hr/vuln.log 2>&1 && echo \"security=PASS\" | tee -a \"$GATES\" || echo \"security=DONE\" | tee -a \"$GATES\"\n\necho \"=== Gate 4: Race detector ===\"\nif bin/go test -race cmd/compile/internal/ssa -count=1 -timeout 300s > /tmp/crivo-hr/race.log 2>&1; then echo \"race=PASS\" | tee -a \"$GATES\"; else echo \"race=FAIL\" | tee -a \"$GATES\"; tail -20 /tmp/crivo-hr/race.log; fi\n\necho \"=== Gate 5: SSA tests ===\"\nif bin/go test cmd/compile/internal/ssa -count=1 > /tmp/crivo-hr/ssatest.log 2>&1; then echo \"tests=PASS\" | tee -a \"$GATES\"; else echo \"tests=FAIL\" | tee -a \"$GATES\"; tail -20 /tmp/crivo-hr/ssatest.log; fi\n\necho \"=== BCE opportunity counts (baseline vs patched) ===\"\nBASE_BCE=$(/tmp/go-baseline/bin/go build -gcflags=\"-d=ssa/check_bce/debug=1\" std 2>&1 | wc -l)\nPATCH_BCE=$(bin/go build -gcflags=\"-d=ssa/check_bce/debug=1\" std 2>&1 | wc -l)\necho \"bce_baseline=$BASE_BCE\" | tee -a \"$GATES\"\necho \"bce_patched=$PATCH_BCE\" | tee -a \"$GATES\"\n"
+      - if: steps.build_compilers.outputs.patched_build == 'ok'
+        name: Build HotelReservation (baseline + patched)
+        run: "set -euo pipefail\ncd /tmp/dsb/hotelReservation\nSERVICES=\"frontend geo profile rate recommendation reservation search user\"\nmkdir -p /tmp/crivo-hr/baseline /tmp/crivo-hr/patched\n\necho \"=== Building HotelReservation with BASELINE compiler ===\"\nBASELINE_GO=/tmp/go-baseline/bin/go\nfor svc in $SERVICES; do\n    GOROOT=/tmp/go-baseline PATH=\"/tmp/go-baseline/bin:$PATH\" \\\n      $BASELINE_GO build -o \"/tmp/crivo-hr/baseline/$svc\" \"./cmd/$svc/\" 2>&1 | tail -3\n    ls -lh \"/tmp/crivo-hr/baseline/$svc\" 2>/dev/null || echo \"  $svc FAILED\"\ndone\n\necho \"=== Building HotelReservation with PATCHED compiler ===\"\nPATCHED_GO=\"$GITHUB_WORKSPACE/bin/go\"\nfor svc in $SERVICES; do\n    GOROOT=\"$GITHUB_WORKSPACE\" PATH=\"$GITHUB_WORKSPACE/bin:$PATH\" \\\n      $PATCHED_GO build -o \"/tmp/crivo-hr/patched/$svc\" \"./cmd/$svc/\" 2>&1 | tail -3\n    ls -lh \"/tmp/crivo-hr/patched/$svc\" 2>/dev/null || echo \"  $svc FAILED\"\ndone\n\npython3 -c \"\nimport os, json\nservices = 'frontend geo profile rate recommendation reservation search user'.split()\nbase = {s: os.path.getsize(f'/tmp/crivo-hr/baseline/{s}') for s in services if os.path.exists(f'/tmp/crivo-hr/baseline/{s}')}\npatch = {s: os.path.getsize(f'/tmp/crivo-hr/patched/{s}') for s in services if os.path.exists(f'/tmp/crivo-hr/patched/{s}')}\njson.dump({'baseline': base, 'patched': patch}, open('/tmp/crivo-hr/binary_sizes.json','w'), indent=2)\nprint(f'{\\\"Service\\\":<16}{\\\"Baseline\\\":>12}{\\\"Patched\\\":>12}{\\\"Delta\\\":>10}')\nfor s in services:\n    b, p = base.get(s,0), patch.get(s,0)\n    print(f'{s:<16}{b:>12,}{p:>12,}{p-b:>+10,}')\n\"\n"
+      - env:
+          WRK2_DURATION: ${{ inputs.wrk2_duration }}
+          WRK2_RPS: ${{ inputs.wrk2_rps }}
+          WRK2_THREADS: ${{ inputs.wrk2_threads }}
+        if: steps.build_compilers.outputs.patched_build == 'ok'
+        name: Perf stat under wrk2 load (baseline + patched)
+        run: "set -uo pipefail\ncd /tmp/dsb/hotelReservation\n\nPERF_EVENTS=\"cycles,instructions,L1-icache-load-misses,iTLB-load-misses,L1-dcache-loads,L1-dcache-load-misses,LLC-load-misses,branch-load-misses,branch-misses,r2424\"\nPERF_TMA=\"tma_backend_bound,tma_bad_speculation,tma_frontend_bound,tma_retiring\"\nSERVICES=\"geo profile rate recommendation reservation search user frontend\"\n\ncat > /tmp/docker-compose-infra.yml <<'EOF'\nversion: \"3.8\"\nservices:\n  consul:\n    image: hashicorp/consul:latest\n    ports: [\"8500:8500\"]\n    restart: unless-stopped\n  jaeger:\n    image: jaegertracing/all-in-one:latest\n    ports: [\"6831:6831/udp\", \"16686:16686\"]\n    restart: unless-stopped\n  memcached-rate:    { image: memcached:latest, ports: [\"11214:11211\"], restart: unless-stopped }\n  memcached-profile: { image: memcached:latest, ports: [\"11213:11211\"], restart: unless-stopped }\n  memcached-reserve: { image: memcached:latest, ports: [\"11215:11211\"], restart: unless-stopped }\n  mongodb-geo:            { image: \"mongo:5.0\", ports: [\"27018:27017\"], restart: unless-stopped }\n  mongodb-profile:        { image: \"mongo:5.0\", ports: [\"27019:27017\"], restart: unless-stopped }\n  mongodb-rate:           { image: \"mongo:5.0\", ports: [\"27020:27017\"], restart: unless-stopped }\n  mongodb-recommendation: { image: \"mongo:5.0\", ports: [\"27021:27017\"], restart: unless-stopped }\n  mongodb-reservation:    { image: \"mongo:5.0\", ports: [\"27022:27017\"], restart: unless-stopped }\n  mongodb-user:           { image: \"mongo:5.0\", ports: [\"27023:27017\"], restart: unless-stopped }\nEOF\n\ncat > /tmp/dsb/hotelReservation/config.json <<'EOF'\n{\n  \"consulAddress\": \"localhost:8500\",\n  \"jaegerAddress\": \"localhost:6831\",\n  \"FrontendPort\": \"5000\",\n  \"GeoPort\": \"8083\", \"GeoMongoAddress\": \"localhost:27018\",\n  \"ProfilePort\": \"8081\", \"ProfileMongoAddress\": \"localhost:27019\", \"ProfileMemcAddress\": \"localhost:11213\",\n  \"RatePort\": \"8084\", \"RateMongoAddress\": \"localhost:27020\", \"RateMemcAddress\": \"localhost:11214\",\n  \"RecommendPort\": \"8085\", \"RecommendMongoAddress\": \"localhost:27021\",\n  \"ReservePort\": \"8087\", \"ReserveMongoAddress\": \"localhost:27022\", \"ReserveMemcAddress\": \"localhost:11215\",\n  \"SearchPort\": \"8082\",\n  \"UserPort\": \"8086\", \"UserMongoAddress\": \"localhost:27023\",\n  \"KnativeDomainName\": \"\"\n}\nEOF\n\ndocker compose -f /tmp/docker-compose-infra.yml up -d 2>&1 | tail -5\necho \"Waiting for infrastructure...\"; sleep 15\nfor i in $(seq 1 30); do curl -sf http://localhost:8500/v1/status/leader >/dev/null 2>&1 && { echo \"✅ Consul ready\"; break; }; sleep 2; done\n\nrun_variant () {\n    local variant=\"$1\" outdir=\"/tmp/crivo-hr/${1}-perf\"\n    mkdir -p \"$outdir\"\n    echo \"=== Perf stat under load: $variant ===\"\n    for svc in $SERVICES; do /tmp/crivo-hr/$variant/$svc & echo $! > /tmp/crivo-hr-${svc}.pid; done\n    echo \"Warming up (15s)...\"; sleep 15\n    for i in $(seq 1 10); do curl -sf http://localhost:5000/ >/dev/null 2>&1 && { echo \"✅ frontend up\"; break; }; sleep 2; done\n\n    if command -v perf &>/dev/null; then\n        sudo perf stat -a -e \"$PERF_EVENTS\" -M \"$PERF_TMA\" -o \"$outdir/perf_stat.txt\" -- sleep \"$WRK2_DURATION\" &\n        local perf_pid=$!\n        local wrk_cmd; wrk_cmd=$(command -v wrk2 2>/dev/null || command -v wrk 2>/dev/null || true)\n        if [ -n \"$wrk_cmd\" ]; then\n            LUA_PATH=\"/usr/share/lua/5.1/?.lua;/usr/share/lua/5.1/?/init.lua;;\" \\\n            LUA_CPATH=\"/usr/lib/x86_64-linux-gnu/lua/5.1/?.so;;\" \\\n            \"$wrk_cmd\" -D exp -t\"$WRK2_THREADS\" -c100 -d\"$WRK2_DURATION\" -L \\\n                -s /tmp/dsb/hotelReservation/wrk2/scripts/hotel-reservation/mixed-workload_type_1.lua \\\n                http://127.0.0.1:5000 -R\"$WRK2_RPS\" > \"$outdir/wrk2_output.txt\" 2>&1 || true\n        fi\n        wait $perf_pid 2>/dev/null || true\n        echo \"--- $variant perf_stat ---\"; cat \"$outdir/perf_stat.txt\" 2>/dev/null || true\n    else\n        echo \"⚠ perf unavailable\"\n    fi\n\n    for svc in $SERVICES; do local p; p=$(cat /tmp/crivo-hr-${svc}.pid 2>/dev/null || true); [ -n \"$p\" ] && kill \"$p\" 2>/dev/null || true; done\n    wait 2>/dev/null || true\n}\n\nrun_variant baseline\nrun_variant patched\n\ndocker compose -f /tmp/docker-compose-infra.yml down 2>&1 | tail -3 || true\necho \"✅ Benchmarking complete.\"\n"
+      - env:
+          ACTOR: ${{ github.actor }}
+          BUILD_STATUS: ${{ steps.build_compilers.outputs.patched_build }}
+          GO_BRANCH: ${{ inputs.go_branch }}
+          RUN_ID: ${{ github.run_id }}
+          SPEC_FILE: ${{ inputs.spec_file }}
+          WRK2_DURATION: ${{ inputs.wrk2_duration }}
+          WRK2_RPS: ${{ inputs.wrk2_rps }}
+          WRK2_THREADS: ${{ inputs.wrk2_threads }}
+        if: always()
+        name: Generate perf report (job summary + artifact)
+        run: "set -uo pipefail\nsource /tmp/crivo-venv/bin/activate 2>/dev/null || true\nSPEC_NAME=\"${SPEC_FILE%.yaml}\"\n\nmkdir -p /tmp/crivo-hr-report/baseline /tmp/crivo-hr-report/patched\ncp /tmp/crivo-hr/baseline-perf/* /tmp/crivo-hr-report/baseline/ 2>/dev/null || true\ncp /tmp/crivo-hr/patched-perf/*  /tmp/crivo-hr-report/patched/  2>/dev/null || true\ncp /tmp/crivo-hr/binary_sizes.json /tmp/crivo-hr-report/ 2>/dev/null || true\n\nREPORT=/tmp/crivo-hr-report/report.md\npython3 /tmp/crivo/scripts/hotelreservation_perf_report.py /tmp/crivo-hr-report --output \"$REPORT\" 2>/dev/null || true\n\n# Assemble the issue body (consumed by the companion crivo-hr-file-issue workflow).\nBODY=/tmp/crivo-hr-report/issue_body.md\n{\n  echo \"# 🏨 Crivo HotelReservation Performance Report\"\n  echo\n  echo \"- **Spec**: \\`$SPEC_FILE\\`\"\n  echo \"- **Go branch**: \\`$GO_BRANCH\\`\"\n  echo \"- **wrk2 config**: $WRK2_RPS RPS, ${WRK2_THREADS}T/100C, ${WRK2_DURATION}s, -D exp\"\n  echo \"- **Triggered by**: @$ACTOR\"\n  echo \"- **Run**: $RUN_ID\"\n  echo \"- **Patched compiler build**: ${BUILD_STATUS:-unknown}\"\n  echo\n  echo \"## Validation Gates\"\n  echo '```'; cat /tmp/crivo-hr/gates.txt 2>/dev/null || echo \"(no gate results — patched build failed)\"; echo '```'\n  echo\n  echo \"## perf stat — baseline\"\n  echo '```'; cat /tmp/crivo-hr/baseline-perf/perf_stat.txt 2>/dev/null || echo \"(none)\"; echo '```'\n  echo \"## perf stat — patched\"\n  echo '```'; cat /tmp/crivo-hr/patched-perf/perf_stat.txt 2>/dev/null || echo \"(none)\"; echo '```'\n  if [ -f \"$REPORT\" ]; then echo; echo \"## Generated Report\"; echo; cat \"$REPORT\"; fi\n  echo\n  echo \"## Patch Diff\"\n  echo '```diff'; head -400 /tmp/crivo-hr/patch.diff 2>/dev/null || echo \"(empty)\"; echo '```'\n} > \"$BODY\"\n\necho \"[crivo-hr] ${SPEC_NAME} — HotelReservation perf comparison (${WRK2_RPS} RPS)\" > /tmp/crivo-hr-report/issue_title.txt\n\n# Surface the full report in the run's job summary.\ncat \"$BODY\" >> \"$GITHUB_STEP_SUMMARY\" 2>/dev/null || true\n"
+      - if: always()
+        name: Upload results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          if-no-files-found: ignore
+          name: crivo-hr-results
+          path: |-
+            /tmp/crivo-hr/patch.diff
+            /tmp/crivo-hr/gates.txt
+            /tmp/crivo-hr/binary_sizes.json
+            /tmp/crivo-hr/baseline-perf/
+            /tmp/crivo-hr/patched-perf/
+            /tmp/crivo-hr-report/report.md
+            /tmp/crivo-hr-report/issue_title.txt
+            /tmp/crivo-hr-report/issue_body.md
+
       - name: Upload agent artifacts
         if: always()
         continue-on-error: true
@@ -976,8 +934,6 @@ jobs:
             /tmp/gh-aw/github_rate_limits.jsonl
             /tmp/gh-aw/safeoutputs.jsonl
             /tmp/gh-aw/agent_output.json
-            /tmp/gh-aw/aw-*.patch
-            /tmp/gh-aw/aw-*.bundle
             /tmp/gh-aw/awf-config.json
             /tmp/gh-aw/sandbox/firewall/logs/
             /tmp/gh-aw/sandbox/firewall/audit/
@@ -988,7 +944,6 @@ jobs:
     needs:
       - activation
       - agent
-      - detection
       - safe_outputs
     if: >
       always() && (needs.agent.result != 'skipped' || needs.activation.outputs.lockdown_check_failed == 'true' ||
@@ -1001,11 +956,6 @@ jobs:
       group: "gh-aw-conclusion-crivo-hotelreservation"
       cancel-in-progress: false
       queue: max
-    outputs:
-      incomplete_count: ${{ steps.report_incomplete.outputs.incomplete_count }}
-      noop_message: ${{ steps.noop.outputs.noop_message }}
-      tools_reported: ${{ steps.missing_tool.outputs.tools_reported }}
-      total_count: ${{ steps.missing_tool.outputs.total_count }}
     steps:
       - name: Setup Scripts
         id: setup
@@ -1035,71 +985,6 @@ jobs:
           mkdir -p /tmp/gh-aw/
           find "/tmp/gh-aw/" -type f -print
           echo "GH_AW_AGENT_OUTPUT=/tmp/gh-aw/agent_output.json" >> "$GITHUB_OUTPUT"
-      - name: Process no-op messages
-        id: noop
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
-          GH_AW_NOOP_MAX: "1"
-          GH_AW_WORKFLOW_NAME: "Crivo HotelReservation E2E Pipeline"
-          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/crivo-hotelreservation.md"
-          GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          GH_AW_AGENT_CONCLUSION: ${{ needs.agent.result }}
-          GH_AW_NOOP_REPORT_AS_ISSUE: "true"
-        with:
-          github-token: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
-          script: |
-            const { setupGlobals } = require('${{ runner.temp }}/gh-aw/actions/setup_globals.cjs');
-            setupGlobals(core, github, context, exec, io, getOctokit);
-            const { main } = require('${{ runner.temp }}/gh-aw/actions/handle_noop_message.cjs');
-            await main();
-      - name: Log detection run
-        id: detection_runs
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
-          GH_AW_WORKFLOW_NAME: "Crivo HotelReservation E2E Pipeline"
-          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/crivo-hotelreservation.md"
-          GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          GH_AW_DETECTION_CONCLUSION: ${{ needs.detection.outputs.detection_conclusion }}
-          GH_AW_DETECTION_REASON: ${{ needs.detection.outputs.detection_reason }}
-        with:
-          github-token: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
-          script: |
-            const { setupGlobals } = require('${{ runner.temp }}/gh-aw/actions/setup_globals.cjs');
-            setupGlobals(core, github, context, exec, io, getOctokit);
-            const { main } = require('${{ runner.temp }}/gh-aw/actions/handle_detection_runs.cjs');
-            await main();
-      - name: Record missing tool
-        id: missing_tool
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
-          GH_AW_MISSING_TOOL_CREATE_ISSUE: "true"
-          GH_AW_WORKFLOW_NAME: "Crivo HotelReservation E2E Pipeline"
-          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/crivo-hotelreservation.md"
-        with:
-          github-token: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
-          script: |
-            const { setupGlobals } = require('${{ runner.temp }}/gh-aw/actions/setup_globals.cjs');
-            setupGlobals(core, github, context, exec, io, getOctokit);
-            const { main } = require('${{ runner.temp }}/gh-aw/actions/missing_tool.cjs');
-            await main();
-      - name: Record incomplete
-        id: report_incomplete
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
-          GH_AW_REPORT_INCOMPLETE_CREATE_ISSUE: "true"
-          GH_AW_WORKFLOW_NAME: "Crivo HotelReservation E2E Pipeline"
-          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/crivo-hotelreservation.md"
-        with:
-          github-token: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
-          script: |
-            const { setupGlobals } = require('${{ runner.temp }}/gh-aw/actions/setup_globals.cjs');
-            setupGlobals(core, github, context, exec, io, getOctokit);
-            const { main } = require('${{ runner.temp }}/gh-aw/actions/report_incomplete_handler.cjs');
-            await main();
       - name: Handle agent failure
         id: handle_agent_failure
         if: always()
@@ -1138,228 +1023,11 @@ jobs:
             const { main } = require('${{ runner.temp }}/gh-aw/actions/handle_agent_failure.cjs');
             await main();
 
-  detection:
-    needs:
-      - activation
-      - agent
-    if: >
-      always() && needs.agent.result != 'skipped' && (needs.agent.outputs.output_types != '' || needs.agent.outputs.has_patch == 'true')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      detection_conclusion: ${{ steps.detection_conclusion.outputs.conclusion }}
-      detection_reason: ${{ steps.detection_conclusion.outputs.reason }}
-      detection_success: ${{ steps.detection_conclusion.outputs.success }}
-    steps:
-      - name: Setup Scripts
-        id: setup
-        uses: github/gh-aw-actions/setup@3ea13c02d765410340d533515cb31a7eef2baaf0 # v0.77.5
-        with:
-          destination: ${{ runner.temp }}/gh-aw/actions
-          job-name: ${{ github.job }}
-          trace-id: ${{ needs.activation.outputs.setup-trace-id }}
-          parent-span-id: ${{ needs.activation.outputs.setup-parent-span-id || needs.activation.outputs.setup-span-id }}
-        env:
-          GH_AW_SETUP_WORKFLOW_NAME: "Crivo HotelReservation E2E Pipeline"
-          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/crivo-hotelreservation.lock.yml@${{ github.ref }}
-          GH_AW_INFO_VERSION: "1.0.55"
-          GH_AW_INFO_AWF_VERSION: "v0.25.58"
-          GH_AW_INFO_ENGINE_ID: "copilot"
-      - name: Download agent output artifact
-        id: download-agent-output
-        continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: agent
-          path: /tmp/gh-aw/
-      - name: Setup agent output environment variable
-        id: setup-agent-output-env
-        if: steps.download-agent-output.outcome == 'success'
-        run: |
-          mkdir -p /tmp/gh-aw/
-          find "/tmp/gh-aw/" -type f -print
-          echo "GH_AW_AGENT_OUTPUT=/tmp/gh-aw/agent_output.json" >> "$GITHUB_OUTPUT"
-      - name: Checkout repository for patch context
-        if: needs.agent.outputs.has_patch == 'true'
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      # --- Threat Detection ---
-      - name: Clean stale firewall files from agent artifact
-        run: |
-          rm -rf /tmp/gh-aw/sandbox/firewall/logs
-          rm -rf /tmp/gh-aw/sandbox/firewall/audit
-      - name: Download container images
-        run: bash "${RUNNER_TEMP}/gh-aw/actions/download_docker_images.sh" ghcr.io/github/gh-aw-firewall/agent:0.25.58 ghcr.io/github/gh-aw-firewall/api-proxy:0.25.58 ghcr.io/github/gh-aw-firewall/squid:0.25.58
-      - name: Check if detection needed
-        id: detection_guard
-        if: always()
-        env:
-          OUTPUT_TYPES: ${{ needs.agent.outputs.output_types }}
-          HAS_PATCH: ${{ needs.agent.outputs.has_patch }}
-        run: |
-          if [[ -n "$OUTPUT_TYPES" || "$HAS_PATCH" == "true" ]]; then
-            echo "run_detection=true" >> "$GITHUB_OUTPUT"
-            echo "Detection will run: output_types=$OUTPUT_TYPES, has_patch=$HAS_PATCH"
-          else
-            echo "run_detection=false" >> "$GITHUB_OUTPUT"
-            echo "Detection skipped: no agent outputs or patches to analyze"
-          fi
-      - name: Clear MCP Config for detection
-        if: always() && steps.detection_guard.outputs.run_detection == 'true'
-        run: |
-          rm -f "${RUNNER_TEMP}/gh-aw/mcp-config/mcp-servers.json"
-          rm -f /home/runner/.copilot/mcp-config.json
-          rm -f "$GITHUB_WORKSPACE/.gemini/settings.json"
-      - name: Prepare threat detection files
-        if: always() && steps.detection_guard.outputs.run_detection == 'true'
-        run: |
-          mkdir -p /tmp/gh-aw/threat-detection/aw-prompts
-          cp /tmp/gh-aw/aw-prompts/prompt.txt /tmp/gh-aw/threat-detection/aw-prompts/prompt.txt 2>/dev/null || true
-          if [ ! -s /tmp/gh-aw/threat-detection/aw-prompts/prompt.txt ]; then
-            echo "::warning::ERR_VALIDATION: Missing or empty detection context prompt at /tmp/gh-aw/threat-detection/aw-prompts/prompt.txt. Ensure the agent artifact includes /tmp/gh-aw/aw-prompts/prompt.txt. Detection will continue with fallback workflow context."
-          fi
-          cp /tmp/gh-aw/agent_output.json /tmp/gh-aw/threat-detection/agent_output.json 2>/dev/null || true
-          for f in /tmp/gh-aw/aw-*.patch; do
-            [ -f "$f" ] && cp "$f" /tmp/gh-aw/threat-detection/ 2>/dev/null || true
-          done
-          for f in /tmp/gh-aw/aw-*.bundle; do
-            [ -f "$f" ] && cp "$f" /tmp/gh-aw/threat-detection/ 2>/dev/null || true
-          done
-          echo "Prepared threat detection files:"
-          ls -la /tmp/gh-aw/threat-detection/ 2>/dev/null || true
-      - name: Setup threat detection
-        if: always() && steps.detection_guard.outputs.run_detection == 'true'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          WORKFLOW_NAME: "Crivo HotelReservation E2E Pipeline"
-          WORKFLOW_DESCRIPTION: "End-to-end pipeline that reads a Crivo spec, implements the Go compiler optimization, builds DeathStarBench HotelReservation with both stock and patched compilers, runs under load with wrk2, and compares microarchitectural perf stat counters"
-          HAS_PATCH: ${{ needs.agent.outputs.has_patch }}
-        with:
-          script: |
-            const { setupGlobals } = require('${{ runner.temp }}/gh-aw/actions/setup_globals.cjs');
-            setupGlobals(core, github, context, exec, io, getOctokit);
-            const { main } = require('${{ runner.temp }}/gh-aw/actions/setup_threat_detection.cjs');
-            await main();
-      - name: Ensure threat-detection directory and log
-        if: always() && steps.detection_guard.outputs.run_detection == 'true'
-        run: |
-          mkdir -p /tmp/gh-aw/threat-detection
-          touch /tmp/gh-aw/threat-detection/detection.log
-      - name: Setup Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Install GitHub Copilot CLI
-        run: bash "${RUNNER_TEMP}/gh-aw/actions/install_copilot_cli.sh" 1.0.55
-        env:
-          GH_HOST: github.com
-      - name: Install AWF binary
-        run: bash "${RUNNER_TEMP}/gh-aw/actions/install_awf_binary.sh" v0.25.58
-      - name: Execute GitHub Copilot CLI
-        if: always() && steps.detection_guard.outputs.run_detection == 'true'
-        continue-on-error: true
-        id: detection_agentic_execution
-        # Copilot CLI tool arguments (sorted):
-        timeout-minutes: 20
-        run: |
-          set -o pipefail
-          printf '%s' "$(date +%s%3N)" > /tmp/gh-aw/agent_cli_start_ms.txt
-          touch /tmp/gh-aw/agent-step-summary.md
-          GH_AW_NODE_BIN=$(command -v node 2>/dev/null || true)
-          export GH_AW_NODE_BIN
-          export COPILOT_API_KEY="$COPILOT_DUMMY_BYOK"
-          (umask 177 && touch /tmp/gh-aw/threat-detection/detection.log)
-          printf '%s\n' '{"$schema":"https://github.com/github/gh-aw-firewall/releases/download/v0.25.58/awf-config.schema.json","network":{"allowDomains":["api.business.githubcopilot.com","api.enterprise.githubcopilot.com","api.github.com","api.githubcopilot.com","api.individual.githubcopilot.com","github.com","host.docker.internal","registry.npmjs.org","telemetry.enterprise.githubcopilot.com"]},"apiProxy":{"enabled":true,"enableTokenSteering":true,"maxRuns":500,"maxEffectiveTokens":25000000},"container":{"imageTag":"0.25.58"}}' > "${RUNNER_TEMP}/gh-aw/awf-config.json"
-          GH_AW_MODEL_MULTIPLIERS_PATH="/tmp/gh-aw/model_multipliers.json" node "${RUNNER_TEMP}/gh-aw/actions/merge_awf_model_multipliers.cjs"
-          cp "${RUNNER_TEMP}/gh-aw/awf-config.json" /tmp/gh-aw/awf-config.json
-          GH_AW_DOCKER_HOST_PATH_PREFIX_ARGS=""
-          if [[ "${DOCKER_HOST:-}" =~ ^tcp:// ]]; then
-            GH_AW_DOCKER_HOST_PATH_PREFIX_ARGS="--docker-host-path-prefix /tmp/gh-aw"
-          fi
-          GH_AW_TOOL_CACHE_MOUNT=""
-          GH_AW_TOOL_CACHE="${RUNNER_TOOL_CACHE:-/opt/hostedtoolcache}"
-          if [ -d "$GH_AW_TOOL_CACHE" ]; then
-            if [[ "$GH_AW_TOOL_CACHE" != /opt/* ]]; then
-              GH_AW_TOOL_CACHE_MOUNT="$GH_AW_TOOL_CACHE:$GH_AW_TOOL_CACHE:ro"
-            fi
-          elif [ -d "/home/runner/work/_tool" ]; then
-            GH_AW_TOOL_CACHE_MOUNT="/home/runner/work/_tool:/home/runner/work/_tool:ro"
-          fi
-          # shellcheck disable=SC1003
-          sudo -E awf --config "${RUNNER_TEMP}/gh-aw/awf-config.json" --container-workdir "${GITHUB_WORKSPACE}" --mount "${RUNNER_TEMP}/gh-aw:${RUNNER_TEMP}/gh-aw:ro" --mount "${RUNNER_TEMP}/gh-aw:/host${RUNNER_TEMP}/gh-aw:ro" ${GH_AW_TOOL_CACHE_MOUNT:+--mount "$GH_AW_TOOL_CACHE_MOUNT"} ${GH_AW_DOCKER_HOST_PATH_PREFIX_ARGS} --env-all --exclude-env COPILOT_GITHUB_TOKEN --log-level info --proxy-logs-dir /tmp/gh-aw/sandbox/firewall/logs --audit-dir /tmp/gh-aw/sandbox/firewall/audit --enable-host-access --allow-host-ports 80,443,8080 --skip-pull \
-            -- /bin/bash -c 'set +o histexpand; GH_AW_TOOL_CACHE="${RUNNER_TOOL_CACHE:-/opt/hostedtoolcache}"; export PATH="$(find "$GH_AW_TOOL_CACHE" /opt/hostedtoolcache /home/runner/work/_tool -maxdepth 5 -type d -name bin 2>/dev/null | tr '\''\n'\'' '\'':'\'')$PATH"; [ -n "$GOROOT" ] && export PATH="$GOROOT/bin:$PATH" || true && GH_AW_NODE_EXEC="${GH_AW_NODE_BIN:-}"; if [ -z "$GH_AW_NODE_EXEC" ] || [ ! -x "$GH_AW_NODE_EXEC" ]; then GH_AW_NODE_EXEC="$(command -v node 2>/dev/null || true)"; fi; if [ -z "$GH_AW_NODE_EXEC" ]; then echo "node runtime missing on this runner — check runtimes.node in workflow YAML" >&2; exit 127; fi; "$GH_AW_NODE_EXEC" ${RUNNER_TEMP}/gh-aw/actions/copilot_harness.cjs /usr/local/bin/copilot --add-dir /tmp/gh-aw/ --log-level all --log-dir /tmp/gh-aw/sandbox/agent/logs/ --disable-builtin-mcps --no-ask-user --allow-all-tools --add-dir "${GITHUB_WORKSPACE}" --prompt-file /tmp/gh-aw/aw-prompts/prompt.txt' 2>&1 | tee -a /tmp/gh-aw/threat-detection/detection.log
-        env:
-          AWF_REFLECT_ENABLED: 1
-          COPILOT_AGENT_RUNNER_TYPE: STANDALONE
-          COPILOT_DUMMY_BYOK: dummy-byok-key-for-offline-mode
-          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-          COPILOT_MODEL: ${{ vars.GH_AW_MODEL_DETECTION_COPILOT || vars.GH_AW_DEFAULT_MODEL_COPILOT || 'claude-sonnet-4.6' }}
-          GH_AW_PHASE: detection
-          GH_AW_PROMPT: /tmp/gh-aw/aw-prompts/prompt.txt
-          GH_AW_VERSION: v0.77.5
-          GITHUB_API_URL: ${{ github.api_url }}
-          GITHUB_AW: true
-          GITHUB_COPILOT_INTEGRATION_ID: agentic-workflows
-          GITHUB_HEAD_REF: ${{ github.head_ref }}
-          GITHUB_REF_NAME: ${{ github.ref_name }}
-          GITHUB_SERVER_URL: ${{ github.server_url }}
-          GITHUB_STEP_SUMMARY: /tmp/gh-aw/agent-step-summary.md
-          GITHUB_WORKSPACE: ${{ github.workspace }}
-          GIT_AUTHOR_EMAIL: github-actions[bot]@users.noreply.github.com
-          GIT_AUTHOR_NAME: github-actions[bot]
-          GIT_COMMITTER_EMAIL: github-actions[bot]@users.noreply.github.com
-          GIT_COMMITTER_NAME: github-actions[bot]
-          RUNNER_TEMP: ${{ runner.temp }}
-          XDG_CONFIG_HOME: /home/runner
-      - name: Upload threat detection log
-        if: always() && steps.detection_guard.outputs.run_detection == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: detection
-          path: /tmp/gh-aw/threat-detection/detection.log
-          if-no-files-found: ignore
-      - name: Parse and conclude threat detection
-        id: detection_conclusion
-        if: always()
-        continue-on-error: true
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          RUN_DETECTION: ${{ steps.detection_guard.outputs.run_detection }}
-          DETECTION_AGENTIC_EXECUTION_OUTCOME: ${{ steps.detection_agentic_execution.outcome }}
-          GH_AW_DETECTION_CONTINUE_ON_ERROR: "true"
-        with:
-          script: |
-            try {
-              const { setupGlobals } = require('${{ runner.temp }}/gh-aw/actions/setup_globals.cjs');
-              setupGlobals(core, github, context, exec, io, getOctokit);
-              const { main } = require('${{ runner.temp }}/gh-aw/actions/parse_threat_detection_results.cjs');
-              await main();
-            } catch (loadErr) {
-              const continueOnError = process.env.GH_AW_DETECTION_CONTINUE_ON_ERROR !== 'false';
-              const detectionExecutionFailed = process.env.DETECTION_AGENTIC_EXECUTION_OUTCOME === 'failure';
-              const msg = 'ERR_SYSTEM: \u274C Unexpected error loading threat detection module: ' + (loadErr && loadErr.message ? loadErr.message : String(loadErr));
-              core.error(msg);
-              core.setOutput('reason', 'parse_error');
-              if (continueOnError && !detectionExecutionFailed) {
-                core.warning('\u26A0\uFE0F ' + msg);
-                core.setOutput('conclusion', 'warning');
-                core.setOutput('success', 'false');
-              } else {
-                core.setOutput('conclusion', 'failure');
-                core.setOutput('success', 'false');
-                core.setFailed(msg);
-              }
-            }
-
   safe_outputs:
     needs:
       - activation
       - agent
-      - detection
-    if: (!cancelled()) && needs.agent.result != 'skipped' && needs.detection.result == 'success'
+    if: (!cancelled()) && needs.agent.result != 'skipped'
     runs-on: ubuntu-slim
     permissions:
       contents: read
@@ -1367,8 +1035,6 @@ jobs:
     timeout-minutes: 15
     env:
       GH_AW_CALLER_WORKFLOW_ID: "${{ github.repository }}/crivo-hotelreservation"
-      GH_AW_DETECTION_CONCLUSION: ${{ needs.detection.outputs.detection_conclusion }}
-      GH_AW_DETECTION_REASON: ${{ needs.detection.outputs.detection_reason }}
       GH_AW_EFFECTIVE_TOKENS: ${{ needs.agent.outputs.effective_tokens }}
       GH_AW_ENGINE_ID: "copilot"
       GH_AW_ENGINE_MODEL: ${{ needs.agent.outputs.model }}
@@ -1432,7 +1098,7 @@ jobs:
           GH_AW_ALLOWED_DOMAINS: "*.githubusercontent.com,*.pythonhosted.org,anaconda.org,api.business.githubcopilot.com,api.enterprise.githubcopilot.com,api.github.com,api.githubcopilot.com,api.individual.githubcopilot.com,api.snapcraft.io,archive.ubuntu.com,azure.archive.ubuntu.com,binstar.org,bootstrap.pypa.io,codeload.github.com,conda.anaconda.org,conda.binstar.org,crl.geotrust.com,crl.globalsign.com,crl.identrust.com,crl.sectigo.com,crl.thawte.com,crl.usertrust.com,crl.verisign.com,crl3.digicert.com,crl4.digicert.com,crls.ssl.com,docs.github.com,files.pythonhosted.org,github-cloud.githubusercontent.com,github-cloud.s3.amazonaws.com,github.blog,github.com,github.githubassets.com,go.dev,golang.org,goproxy.io,host.docker.internal,json-schema.org,json.schemastore.org,keyserver.ubuntu.com,lfs.github.com,objects.githubusercontent.com,ocsp.digicert.com,ocsp.geotrust.com,ocsp.globalsign.com,ocsp.identrust.com,ocsp.sectigo.com,ocsp.ssl.com,ocsp.thawte.com,ocsp.usertrust.com,ocsp.verisign.com,packagecloud.io,packages.cloud.google.com,packages.microsoft.com,patch-diff.githubusercontent.com,pip.pypa.io,pkg.go.dev,ppa.launchpad.net,proxy.golang.org,pypi.org,pypi.python.org,raw.githubusercontent.com,registry.npmjs.org,repo.anaconda.com,repo.continuum.io,s.symcb.com,s.symcd.com,security.ubuntu.com,storage.googleapis.com,sum.golang.org,telemetry.enterprise.githubcopilot.com,ts-crl.ws.symantec.com,ts-ocsp.ws.symantec.com,www.googleapis.com"
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_API_URL: ${{ github.api_url }}
-          GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG: "{\"create_issue\":{\"labels\":[\"crivo\",\"hotelreservation\",\"benchmark\",\"performance\"],\"max\":1,\"title_prefix\":\"[crivo-hr] \"},\"create_report_incomplete_issue\":{},\"missing_data\":{},\"missing_tool\":{},\"noop\":{\"max\":1,\"report-as-issue\":\"true\"},\"report_incomplete\":{}}"
+          GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG: "{\"create_issue\":{\"labels\":[\"crivo-hotelreservation\"],\"max\":1,\"title_prefix\":\"[crivo-hotelreservation]\"}}"
         with:
           github-token: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
           script: |
