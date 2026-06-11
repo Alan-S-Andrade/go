@@ -26,7 +26,7 @@ jobs:
           github-token: ${{ github.token }}
         continue-on-error: true
 
-      - name: Create issue from report
+      - name: Attach perf report to the run's issue
         if: steps.dl.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,25 +34,34 @@ jobs:
           RUN_URL: ${{ github.event.workflow_run.html_url }}
         run: |
           set -euo pipefail
-          TITLE_FILE=results/issue_title.txt
-          BODY_FILE=results/issue_body.md
-          if [ ! -f "$TITLE_FILE" ] || [ ! -f "$BODY_FILE" ]; then
+
+          # upload-artifact@v4 preserves the source dir structure, so the files
+          # land under results/crivo-hr-report/. Locate them robustly.
+          TITLE_FILE="$(find results -type f -name issue_title.txt | head -1 || true)"
+          BODY_FILE="$(find results -type f -name issue_body.md | head -1 || true)"
+          if [ -z "$TITLE_FILE" ] || [ -z "$BODY_FILE" ]; then
             echo "No issue title/body in artifact — nothing to file."
             exit 0
           fi
           TITLE="$(head -1 "$TITLE_FILE")"
-          printf '\n---\n*Filed by crivo-hr-file-issue from run %s*\n' "$RUN_URL" >> "$BODY_FILE"
 
-          ensure_label () {
-            gh label create "$1" --repo "$REPO" --color "$2" --force >/dev/null 2>&1 || true
-          }
-          ensure_label crivo 5319e7
-          ensure_label hotelreservation 0e8a16
-          ensure_label benchmark 1d76db
-          ensure_label performance fbca04
+          printf '\n---\n*Posted by crivo-hr-file-issue from run %s*\n' "$RUN_URL" >> "$BODY_FILE"
 
-          gh issue create \
-            --repo "$REPO" \
-            --title "$TITLE" \
-            --label crivo --label hotelreservation --label benchmark --label performance \
-            --body-file "$BODY_FILE"
+          # gh-aw auto-creates an issue (labeled "crivo-hotelreservation") from the
+          # agent's patch summary. Comment the deterministic perf/gates report onto
+          # that issue so everything lives in one place. Fall back to a new issue.
+          ISSUE="$(gh issue list --repo "$REPO" --label crivo-hotelreservation \
+                     --state open --limit 1 --json number --jq '.[0].number' 2>/dev/null || true)"
+
+          if [ -n "$ISSUE" ] && [ "$ISSUE" != "null" ]; then
+            echo "Commenting perf report on issue #$ISSUE"
+            gh issue comment "$ISSUE" --repo "$REPO" --body-file "$BODY_FILE"
+          else
+            echo "No crivo-hotelreservation issue found — creating a standalone one."
+            gh label create crivo-hotelreservation --repo "$REPO" --color 5319e7 --force >/dev/null 2>&1 || true
+            gh issue create \
+              --repo "$REPO" \
+              --title "$TITLE" \
+              --label crivo-hotelreservation \
+              --body-file "$BODY_FILE"
+          fi
