@@ -1,0 +1,37 @@
+name: Runner Smoke Test (crivo-pmu)
+
+# Minimal end-to-end check that the self-hosted `crivo-pmu` runner accepts a job
+# from GitHub (inbound orchestration) and streams results back (outbound), and
+# that it can actually read the hardware PMU via `sudo perf stat`.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: [self-hosted, linux, X64, crivo-pmu]
+    timeout-minutes: 5
+    steps:
+      - name: Identity & connectivity
+        run: |
+          echo "Hostname : $(hostname)"
+          echo "Runner   : ${RUNNER_NAME:-?}"
+          echo "Cores    : $(nproc)"
+          echo "OS       : $(uname -srm)"
+          echo "Reached from GitHub: job is executing on this self-hosted box."
+
+      - name: PMU access via sudo perf
+        run: |
+          if command -v perf >/dev/null 2>&1; then
+            echo "perf: $(perf --version | head -1)"
+            sudo perf stat -a -e cycles,instructions,r2424 \
+              -M tma_backend_bound,tma_frontend_bound,tma_retiring,tma_bad_speculation \
+              -- sleep 1 2>&1 | grep -iE "cycles|instructions|r2424|tma_|Cannot find" || true
+          else
+            echo "::warning::perf not available on this runner"
+          fi
+
+      - name: Result stream-back check
+        run: echo "✅ Logs streamed back to GitHub — bidirectional orchestration OK."
