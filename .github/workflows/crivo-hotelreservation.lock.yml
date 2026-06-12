@@ -1,4 +1,4 @@
-# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"e3c4461d9598b42cfa1dbd1db8ca5e80973708162678c6239bd8b980bc013331","body_hash":"65bbcf6c55f080fcafd4235bfef16d7803e4a0bbb5243ed268e2e04a018fe9b0","compiler_version":"v0.77.5","agent_id":"copilot"}
+# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"c8a26f8abe008133a9c9f1d5cd7c923462dd7c282ee74370c709e65d2e76625e","body_hash":"a82ca32df93e5d590db3617c6e864321912d7a0b2ef805f126fada69d9821499","compiler_version":"v0.77.5","agent_id":"copilot"}
 # gh-aw-manifest: {"version":1,"secrets":["COPILOT_GITHUB_TOKEN","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"de0fac2e4500dabe0009e67214ff5f5447ce83dd","version":"v6.0.2"},{"repo":"actions/download-artifact","sha":"3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c","version":"v8.0.1"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e","version":"v6.4.0"},{"repo":"actions/upload-artifact","sha":"043fb46d1a93c77aae656e7c1c64a875d1fc6a0a","version":"v7.0.1"},{"repo":"actions/upload-artifact","sha":"ea165f8d65b6e75b540449e92b4886f43607fa02","version":"v4"},{"repo":"github/gh-aw-actions/setup","sha":"3ea13c02d765410340d533515cb31a7eef2baaf0","version":"v0.77.5"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.25.58"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.25.58"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.25.58"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.3.22"},{"image":"ghcr.io/github/github-mcp-server:v1.1.0"},{"image":"node:lts-alpine","digest":"sha256:2bdb65ed1dab192432bc31c95f94155ca5ad7fc1392fb7eb7526ab682fa5bf14","pinned_image":"node:lts-alpine@sha256:2bdb65ed1dab192432bc31c95f94155ca5ad7fc1392fb7eb7526ab682fa5bf14"}]}
 #    ___                   _   _      
 #   / _ \                 | | (_)     
@@ -216,23 +216,23 @@ jobs:
         run: |
           bash "${RUNNER_TEMP}/gh-aw/actions/create_prompt_first.sh"
           {
-          cat << 'GH_AW_PROMPT_3d24cb2754f63b9a_EOF'
+          cat << 'GH_AW_PROMPT_ffc3396711f47e75_EOF'
           <system>
-          GH_AW_PROMPT_3d24cb2754f63b9a_EOF
+          GH_AW_PROMPT_ffc3396711f47e75_EOF
           cat "${RUNNER_TEMP}/gh-aw/prompts/xpia.md"
           cat "${RUNNER_TEMP}/gh-aw/prompts/temp_folder_prompt.md"
           cat "${RUNNER_TEMP}/gh-aw/prompts/markdown.md"
           cat "${RUNNER_TEMP}/gh-aw/prompts/safe_outputs_prompt.md"
-          cat << 'GH_AW_PROMPT_3d24cb2754f63b9a_EOF'
+          cat << 'GH_AW_PROMPT_ffc3396711f47e75_EOF'
           <safe-output-tools>
           Tools: create_issue
-          GH_AW_PROMPT_3d24cb2754f63b9a_EOF
+          GH_AW_PROMPT_ffc3396711f47e75_EOF
           cat "${RUNNER_TEMP}/gh-aw/prompts/safe_outputs_auto_create_issue.md"
-          cat << 'GH_AW_PROMPT_3d24cb2754f63b9a_EOF'
+          cat << 'GH_AW_PROMPT_ffc3396711f47e75_EOF'
           </safe-output-tools>
-          GH_AW_PROMPT_3d24cb2754f63b9a_EOF
+          GH_AW_PROMPT_ffc3396711f47e75_EOF
           cat "${RUNNER_TEMP}/gh-aw/prompts/mcp_cli_tools_prompt.md"
-          cat << 'GH_AW_PROMPT_3d24cb2754f63b9a_EOF'
+          cat << 'GH_AW_PROMPT_ffc3396711f47e75_EOF'
           <github-context>
           The following GitHub context information is available for this workflow:
           {{#if github.actor}}
@@ -261,12 +261,12 @@ jobs:
           {{/if}}
           </github-context>
           
-          GH_AW_PROMPT_3d24cb2754f63b9a_EOF
+          GH_AW_PROMPT_ffc3396711f47e75_EOF
           cat "${RUNNER_TEMP}/gh-aw/prompts/github_mcp_tools_with_safeoutputs_prompt.md"
-          cat << 'GH_AW_PROMPT_3d24cb2754f63b9a_EOF'
+          cat << 'GH_AW_PROMPT_ffc3396711f47e75_EOF'
           </system>
           {{#runtime-import .github/workflows/crivo-hotelreservation.md}}
-          GH_AW_PROMPT_3d24cb2754f63b9a_EOF
+          GH_AW_PROMPT_ffc3396711f47e75_EOF
           } > "$GH_AW_PROMPT"
       - name: Interpolate variables and render templates
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -352,11 +352,7 @@ jobs:
 
   agent:
     needs: activation
-    runs-on:
-    - self-hosted
-    - linux
-    - X64
-    - crivo-pmu
+    runs-on: linux-x86
     permissions:
       contents: read
     env:
@@ -404,8 +400,8 @@ jobs:
             echo "GH_AW_SAFE_OUTPUTS_CONFIG_PATH=${RUNNER_TEMP}/gh-aw/safeoutputs/config.json"
             echo "GH_AW_SAFE_OUTPUTS_TOOLS_PATH=${RUNNER_TEMP}/gh-aw/safeoutputs/tools.json"
           } >> "$GITHUB_OUTPUT"
-      - name: Bootstrap benchmarking toolchain
-        run: "set -euo pipefail\necho \"🔧 Bootstrapping HotelReservation benchmarking toolchain...\"\n\n# 1. Python environment (pyyaml is used by the agent to parse the spec).\npython3 -m venv /tmp/crivo-venv\nsource /tmp/crivo-venv/bin/activate\npip install --quiet pyyaml\n\n# 2. Go analysis tools\necho \"📦 Installing Go analysis tools...\"\ngo install golang.org/x/tools/cmd/goimports@latest\ngo install honnef.co/go/tools/cmd/staticcheck@latest\ngo install golang.org/x/vuln/cmd/govulncheck@latest\ngo install github.com/securego/gosec/v2/cmd/gosec@latest\ngo install golang.org/x/perf/cmd/benchstat@latest\n\n# 3. DeathStarBench (provides the workload services, the wrk2 Lua scripts,\n# and a vendored wrk2 patched with the `-D <dist>` option used below).\necho \"📦 Cloning DeathStarBench...\"\nif [ ! -d /tmp/dsb ]; then\n    git clone --depth 1 https://github.com/delimitrou/DeathStarBench.git /tmp/dsb\nfi\n\n# 4. wrk2 load generator — build DeathStarBench's vendored wrk2, NOT\n# giltene/wrk2 upstream. The mixed workload is driven with `-D exp`, an\n# option only the DeathStarBench fork supports; upstream wrk2 rejects `-D`\n# and silently prints its help text (yielding an empty load / no results).\necho \"📦 Building DeathStarBench wrk2...\"\nif ! command -v wrk2 &>/dev/null; then\n    git -C /tmp/dsb submodule update --init --depth 1 wrk2/deps/luajit\n    ( cd /tmp/dsb/wrk2 && make -j\"$(nproc)\" > /tmp/wrk2-build.log 2>&1; tail -3 /tmp/wrk2-build.log )\n    cp /tmp/dsb/wrk2/wrk /usr/local/bin/wrk2 2>/dev/null || cp /tmp/dsb/wrk2/wrk \"$(go env GOPATH)/bin/wrk2\"\nfi\n\n# 5. Capability checks\ncommand -v perf   &>/dev/null && echo \"✅ perf: $(perf --version 2>&1 | head -1)\"   || echo \"⚠ perf not available\"\ncommand -v docker &>/dev/null && echo \"✅ docker: $(docker --version 2>&1 | head -1)\" || echo \"⚠ docker not available\"\necho \"✅ Bootstrap complete.\"\n"
+      - name: Bootstrap spec-parsing toolchain
+        run: "set -euo pipefail\n# The agent only reads the Crivo spec and edits Go source, so it needs just\n# pyyaml to parse the spec. All building, gates, wrk2, DeathStarBench, and\n# perf are performed by the companion crivo-hr-benchmark workflow on the\n# self-hosted PMU runner.\npython3 -m venv /tmp/crivo-venv\nsource /tmp/crivo-venv/bin/activate\npip install --quiet pyyaml\necho \"✅ Bootstrap complete.\"\n"
 
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -492,9 +488,9 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/gh-aw/safeoutputs"
           mkdir -p /tmp/gh-aw/safeoutputs
           mkdir -p /tmp/gh-aw/mcp-logs/safeoutputs
-          cat > "${RUNNER_TEMP}/gh-aw/safeoutputs/config.json" << 'GH_AW_SAFE_OUTPUTS_CONFIG_bacfe19409c01c5b_EOF'
+          cat > "${RUNNER_TEMP}/gh-aw/safeoutputs/config.json" << 'GH_AW_SAFE_OUTPUTS_CONFIG_6cfc5084d12889b5_EOF'
           {"create_issue":{"labels":["crivo-hotelreservation"],"max":1,"title_prefix":"[crivo-hotelreservation]"}}
-          GH_AW_SAFE_OUTPUTS_CONFIG_bacfe19409c01c5b_EOF
+          GH_AW_SAFE_OUTPUTS_CONFIG_6cfc5084d12889b5_EOF
       - name: Generate Safe Outputs Tools
         env:
           GH_AW_TOOLS_META_JSON: |
@@ -629,7 +625,7 @@ jobs:
           
           mkdir -p /home/runner/.copilot
           GH_AW_NODE=$(which node 2>/dev/null || command -v node 2>/dev/null || echo node)
-          cat << GH_AW_MCP_CONFIG_e181cf2204b1930e_EOF | "$GH_AW_NODE" "${RUNNER_TEMP}/gh-aw/actions/start_mcp_gateway.cjs"
+          cat << GH_AW_MCP_CONFIG_fe36471b5a3490c4_EOF | "$GH_AW_NODE" "${RUNNER_TEMP}/gh-aw/actions/start_mcp_gateway.cjs"
           {
             "mcpServers": {
               "github": {
@@ -670,7 +666,7 @@ jobs:
               "payloadDir": "${MCP_GATEWAY_PAYLOAD_DIR}"
             }
           }
-          GH_AW_MCP_CONFIG_e181cf2204b1930e_EOF
+          GH_AW_MCP_CONFIG_fe36471b5a3490c4_EOF
       - name: Mount MCP servers as CLIs
         id: mount-mcp-clis
         continue-on-error: true
@@ -882,49 +878,26 @@ jobs:
           if [ ! -f /tmp/gh-aw/agent_output.json ]; then
             echo '{"items":[]}' > /tmp/gh-aw/agent_output.json
           fi
-      - id: build_compilers
-        name: Build baseline + patched compilers
-        run: "set -euo pipefail\nexport PATH=\"$(go env GOPATH)/bin:$PATH\"\n\necho \"=== Snapshotting the agent's patch ===\"\ncd \"$GITHUB_WORKSPACE\"\nmkdir -p /tmp/crivo-hr\ngit add -A\ngit diff --cached > /tmp/crivo-hr/patch.diff || true\ngit reset -q\necho \"Patch size: $(wc -l < /tmp/crivo-hr/patch.diff) lines\"\n\n# Baseline compiler from a clean clone (committed HEAD, EXCLUDES the\n# agent's uncommitted edits) -> guarantees an unpatched reference build.\necho \"=== Building BASELINE compiler (clean clone, ~5 min) ===\"\nrm -rf /tmp/go-baseline\ngit clone -q \"$GITHUB_WORKSPACE\" /tmp/go-baseline\n( cd /tmp/go-baseline/src && ./make.bash > /tmp/crivo-hr/baseline-make.log 2>&1; tail -8 /tmp/crivo-hr/baseline-make.log )\necho \"Baseline: $(/tmp/go-baseline/bin/go version)\"\n\n# Patched compiler from the workspace (HAS the agent's edits).\necho \"=== Building PATCHED compiler (~5 min) ===\"\nif ( cd \"$GITHUB_WORKSPACE/src\" && ./make.bash > /tmp/crivo-hr/patched-make.log 2>&1 ); then\n    tail -8 /tmp/crivo-hr/patched-make.log\n    echo \"Patched: $(\"$GITHUB_WORKSPACE/bin/go\" version)\"\n    echo \"patched_build=ok\" >> \"$GITHUB_OUTPUT\"\nelse\n    echo \"❌ PATCHED build FAILED -- the agent's edit does not compile.\"\n    tail -40 /tmp/crivo-hr/patched-make.log\n    echo \"patched_build=failed\" >> \"$GITHUB_OUTPUT\"\nfi\n"
-      - if: steps.build_compilers.outputs.patched_build == 'ok'
-        name: Validation gates (patched compiler)
-        run: "set -uo pipefail\nexport PATH=\"$(go env GOPATH)/bin:$PATH\"\ncd \"$GITHUB_WORKSPACE\"\nmkdir -p /tmp/crivo-hr\nGATES=/tmp/crivo-hr/gates.txt; : > \"$GATES\"\n\necho \"=== Gate 1: Style (goimports) ===\"\nif [ -z \"$(goimports -l src/cmd/compile/internal/ssa/*.go 2>&1 | head -20)\" ]; then echo \"style=PASS\" | tee -a \"$GATES\"; else echo \"style=FAIL\" | tee -a \"$GATES\"; fi\n\necho \"=== Gate 2: go vet ===\"\nif bin/go vet cmd/compile/internal/ssa > /tmp/crivo-hr/vet.log 2>&1; then echo \"vet=PASS\" | tee -a \"$GATES\"; else echo \"vet=FAIL\" | tee -a \"$GATES\"; tail -10 /tmp/crivo-hr/vet.log; fi\n\necho \"=== Gate 3: Security (govulncheck) ===\"\ngovulncheck ./cmd/compile/... > /tmp/crivo-hr/vuln.log 2>&1 && echo \"security=PASS\" | tee -a \"$GATES\" || echo \"security=DONE\" | tee -a \"$GATES\"\n\necho \"=== Gate 4: Race detector ===\"\nif bin/go test -race cmd/compile/internal/ssa -count=1 -timeout 300s > /tmp/crivo-hr/race.log 2>&1; then echo \"race=PASS\" | tee -a \"$GATES\"; else echo \"race=FAIL\" | tee -a \"$GATES\"; tail -20 /tmp/crivo-hr/race.log; fi\n\necho \"=== Gate 5: SSA tests ===\"\nif bin/go test cmd/compile/internal/ssa -count=1 > /tmp/crivo-hr/ssatest.log 2>&1; then echo \"tests=PASS\" | tee -a \"$GATES\"; else echo \"tests=FAIL\" | tee -a \"$GATES\"; tail -20 /tmp/crivo-hr/ssatest.log; fi\n\necho \"=== BCE opportunity counts (baseline vs patched) ===\"\nBASE_BCE=$(/tmp/go-baseline/bin/go build -gcflags=\"-d=ssa/check_bce/debug=1\" std 2>&1 | wc -l)\nPATCH_BCE=$(bin/go build -gcflags=\"-d=ssa/check_bce/debug=1\" std 2>&1 | wc -l)\necho \"bce_baseline=$BASE_BCE\" | tee -a \"$GATES\"\necho \"bce_patched=$PATCH_BCE\" | tee -a \"$GATES\"\n"
-      - if: steps.build_compilers.outputs.patched_build == 'ok'
-        name: Build HotelReservation (baseline + patched)
-        run: "set -euo pipefail\ncd /tmp/dsb/hotelReservation\nSERVICES=\"frontend geo profile rate recommendation reservation search user\"\nmkdir -p /tmp/crivo-hr/baseline /tmp/crivo-hr/patched\n\necho \"=== Building HotelReservation with BASELINE compiler ===\"\nBASELINE_GO=/tmp/go-baseline/bin/go\nfor svc in $SERVICES; do\n    GOROOT=/tmp/go-baseline PATH=\"/tmp/go-baseline/bin:$PATH\" \\\n      $BASELINE_GO build -o \"/tmp/crivo-hr/baseline/$svc\" \"./cmd/$svc/\" 2>&1 | tail -3\n    ls -lh \"/tmp/crivo-hr/baseline/$svc\" 2>/dev/null || echo \"  $svc FAILED\"\ndone\n\necho \"=== Building HotelReservation with PATCHED compiler ===\"\nPATCHED_GO=\"$GITHUB_WORKSPACE/bin/go\"\nfor svc in $SERVICES; do\n    GOROOT=\"$GITHUB_WORKSPACE\" PATH=\"$GITHUB_WORKSPACE/bin:$PATH\" \\\n      $PATCHED_GO build -o \"/tmp/crivo-hr/patched/$svc\" \"./cmd/$svc/\" 2>&1 | tail -3\n    ls -lh \"/tmp/crivo-hr/patched/$svc\" 2>/dev/null || echo \"  $svc FAILED\"\ndone\n\npython3 -c \"\nimport os, json\nservices = 'frontend geo profile rate recommendation reservation search user'.split()\nbase = {s: os.path.getsize(f'/tmp/crivo-hr/baseline/{s}') for s in services if os.path.exists(f'/tmp/crivo-hr/baseline/{s}')}\npatch = {s: os.path.getsize(f'/tmp/crivo-hr/patched/{s}') for s in services if os.path.exists(f'/tmp/crivo-hr/patched/{s}')}\njson.dump({'baseline': base, 'patched': patch}, open('/tmp/crivo-hr/binary_sizes.json','w'), indent=2)\nprint(f'{\\\"Service\\\":<16}{\\\"Baseline\\\":>12}{\\\"Patched\\\":>12}{\\\"Delta\\\":>10}')\nfor s in services:\n    b, p = base.get(s,0), patch.get(s,0)\n    print(f'{s:<16}{b:>12,}{p:>12,}{p-b:>+10,}')\n\"\n"
-      - env:
-          WRK2_DURATION: ${{ inputs.wrk2_duration }}
-          WRK2_RPS: ${{ inputs.wrk2_rps }}
-          WRK2_THREADS: ${{ inputs.wrk2_threads }}
-        if: steps.build_compilers.outputs.patched_build == 'ok'
-        name: Perf stat under wrk2 load (baseline + patched)
-        run: "set -uo pipefail\ncd /tmp/dsb/hotelReservation\n\nPERF_EVENTS=\"cycles,instructions,L1-icache-load-misses,iTLB-load-misses,L1-dcache-loads,L1-dcache-load-misses,LLC-load-misses,branch-load-misses,branch-misses,r2424\"\nPERF_TMA=\"tma_backend_bound,tma_bad_speculation,tma_frontend_bound,tma_retiring\"\nSERVICES=\"geo profile rate recommendation reservation search user frontend\"\n\ncat > /tmp/docker-compose-infra.yml <<'EOF'\nversion: \"3.8\"\nservices:\n  consul:\n    image: hashicorp/consul:latest\n    ports: [\"8500:8500\"]\n    restart: unless-stopped\n  jaeger:\n    image: jaegertracing/all-in-one:latest\n    ports: [\"6831:6831/udp\", \"16686:16686\"]\n    restart: unless-stopped\n  memcached-rate:    { image: memcached:latest, ports: [\"11214:11211\"], restart: unless-stopped }\n  memcached-profile: { image: memcached:latest, ports: [\"11213:11211\"], restart: unless-stopped }\n  memcached-reserve: { image: memcached:latest, ports: [\"11215:11211\"], restart: unless-stopped }\n  mongodb-geo:            { image: \"mongo:5.0\", ports: [\"27018:27017\"], restart: unless-stopped }\n  mongodb-profile:        { image: \"mongo:5.0\", ports: [\"27019:27017\"], restart: unless-stopped }\n  mongodb-rate:           { image: \"mongo:5.0\", ports: [\"27020:27017\"], restart: unless-stopped }\n  mongodb-recommendation: { image: \"mongo:5.0\", ports: [\"27021:27017\"], restart: unless-stopped }\n  mongodb-reservation:    { image: \"mongo:5.0\", ports: [\"27022:27017\"], restart: unless-stopped }\n  mongodb-user:           { image: \"mongo:5.0\", ports: [\"27023:27017\"], restart: unless-stopped }\nEOF\n\ncat > /tmp/dsb/hotelReservation/config.json <<'EOF'\n{\n  \"consulAddress\": \"localhost:8500\",\n  \"jaegerAddress\": \"localhost:6831\",\n  \"FrontendPort\": \"5000\",\n  \"GeoPort\": \"8083\", \"GeoMongoAddress\": \"localhost:27018\",\n  \"ProfilePort\": \"8081\", \"ProfileMongoAddress\": \"localhost:27019\", \"ProfileMemcAddress\": \"localhost:11213\",\n  \"RatePort\": \"8084\", \"RateMongoAddress\": \"localhost:27020\", \"RateMemcAddress\": \"localhost:11214\",\n  \"RecommendPort\": \"8085\", \"RecommendMongoAddress\": \"localhost:27021\",\n  \"ReservePort\": \"8087\", \"ReserveMongoAddress\": \"localhost:27022\", \"ReserveMemcAddress\": \"localhost:11215\",\n  \"SearchPort\": \"8082\",\n  \"UserPort\": \"8086\", \"UserMongoAddress\": \"localhost:27023\",\n  \"KnativeDomainName\": \"\"\n}\nEOF\n\ndocker compose -f /tmp/docker-compose-infra.yml up -d 2>&1 | tail -5\necho \"Waiting for infrastructure...\"; sleep 15\nfor i in $(seq 1 30); do curl -sf http://localhost:8500/v1/status/leader >/dev/null 2>&1 && { echo \"✅ Consul ready\"; break; }; sleep 2; done\n\nrun_variant () {\n    local variant=\"$1\" outdir=\"/tmp/crivo-hr/${1}-perf\"\n    mkdir -p \"$outdir\"\n    echo \"=== Perf stat under load: $variant ===\"\n    for svc in $SERVICES; do /tmp/crivo-hr/$variant/$svc & echo $! > /tmp/crivo-hr-${svc}.pid; done\n    echo \"Warming up (15s)...\"; sleep 15\n    for i in $(seq 1 10); do curl -sf http://localhost:5000/ >/dev/null 2>&1 && { echo \"✅ frontend up\"; break; }; sleep 2; done\n\n    if command -v perf &>/dev/null; then\n        sudo perf stat -a -e \"$PERF_EVENTS\" -M \"$PERF_TMA\" -o \"$outdir/perf_stat.txt\" -- sleep \"$WRK2_DURATION\" &\n        local perf_pid=$!\n        local wrk_cmd; wrk_cmd=$(command -v wrk2 2>/dev/null || command -v wrk 2>/dev/null || true)\n        if [ -n \"$wrk_cmd\" ]; then\n            LUA_PATH=\"/usr/share/lua/5.1/?.lua;/usr/share/lua/5.1/?/init.lua;;\" \\\n            LUA_CPATH=\"/usr/lib/x86_64-linux-gnu/lua/5.1/?.so;;\" \\\n            \"$wrk_cmd\" -D exp -t\"$WRK2_THREADS\" -c100 -d\"$WRK2_DURATION\" -L \\\n                -s /tmp/dsb/hotelReservation/wrk2/scripts/hotel-reservation/mixed-workload_type_1.lua \\\n                http://127.0.0.1:5000 -R\"$WRK2_RPS\" > \"$outdir/wrk2_output.txt\" 2>&1 || true\n        fi\n        wait $perf_pid 2>/dev/null || true\n        echo \"--- $variant perf_stat ---\"; cat \"$outdir/perf_stat.txt\" 2>/dev/null || true\n    else\n        echo \"⚠ perf unavailable\"\n    fi\n\n    for svc in $SERVICES; do local p; p=$(cat /tmp/crivo-hr-${svc}.pid 2>/dev/null || true); [ -n \"$p\" ] && kill \"$p\" 2>/dev/null || true; done\n    wait 2>/dev/null || true\n}\n\nrun_variant baseline\nrun_variant patched\n\ndocker compose -f /tmp/docker-compose-infra.yml down 2>&1 | tail -3 || true\necho \"✅ Benchmarking complete.\"\n"
       - env:
           ACTOR: ${{ github.actor }}
-          BUILD_STATUS: ${{ steps.build_compilers.outputs.patched_build }}
+          AGENT_RUN_ID: ${{ github.run_id }}
           GO_BRANCH: ${{ inputs.go_branch }}
-          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
           SPEC_FILE: ${{ inputs.spec_file }}
           WRK2_DURATION: ${{ inputs.wrk2_duration }}
           WRK2_RPS: ${{ inputs.wrk2_rps }}
           WRK2_THREADS: ${{ inputs.wrk2_threads }}
-        if: always()
-        name: Generate perf report (job summary + artifact)
-        run: "set -uo pipefail\nsource /tmp/crivo-venv/bin/activate 2>/dev/null || true\nSPEC_NAME=\"${SPEC_FILE%.yaml}\"\n\nmkdir -p /tmp/crivo-hr-report/baseline /tmp/crivo-hr-report/patched\ncp /tmp/crivo-hr/baseline-perf/* /tmp/crivo-hr-report/baseline/ 2>/dev/null || true\ncp /tmp/crivo-hr/patched-perf/*  /tmp/crivo-hr-report/patched/  2>/dev/null || true\ncp /tmp/crivo-hr/binary_sizes.json /tmp/crivo-hr-report/ 2>/dev/null || true\n\nREPORT=/tmp/crivo-hr-report/report.md\npython3 \"$GITHUB_WORKSPACE/.github/crivo/scripts/hotelreservation_perf_report.py\" /tmp/crivo-hr-report --output \"$REPORT\" 2>/dev/null || true\n\n# Assemble the issue body (consumed by the companion crivo-hr-file-issue workflow).\nBODY=/tmp/crivo-hr-report/issue_body.md\n{\n  echo \"# 🏨 Crivo HotelReservation Performance Report\"\n  echo\n  echo \"- **Spec**: \\`$SPEC_FILE\\`\"\n  echo \"- **Go branch**: \\`$GO_BRANCH\\`\"\n  echo \"- **wrk2 config**: $WRK2_RPS RPS, ${WRK2_THREADS}T/100C, ${WRK2_DURATION}s, -D exp\"\n  echo \"- **Triggered by**: @$ACTOR\"\n  echo \"- **Run**: $RUN_ID\"\n  echo \"- **Patched compiler build**: ${BUILD_STATUS:-unknown}\"\n  echo\n  echo \"## Validation Gates\"\n  echo '```'; cat /tmp/crivo-hr/gates.txt 2>/dev/null || echo \"(no gate results — patched build failed)\"; echo '```'\n  echo\n  echo \"## perf stat — baseline\"\n  echo '```'; cat /tmp/crivo-hr/baseline-perf/perf_stat.txt 2>/dev/null || echo \"(none)\"; echo '```'\n  echo \"## perf stat — patched\"\n  echo '```'; cat /tmp/crivo-hr/patched-perf/perf_stat.txt 2>/dev/null || echo \"(none)\"; echo '```'\n  if [ -f \"$REPORT\" ]; then echo; echo \"## Generated Report\"; echo; cat \"$REPORT\"; fi\n  echo\n  echo \"## Patch Diff\"\n  echo '```diff'; head -400 /tmp/crivo-hr/patch.diff 2>/dev/null || echo \"(empty)\"; echo '```'\n} > \"$BODY\"\n\necho \"[crivo-hr] ${SPEC_NAME} — HotelReservation perf comparison (${WRK2_RPS} RPS)\" > /tmp/crivo-hr-report/issue_title.txt\n\n# Surface the full report in the run's job summary.\ncat \"$BODY\" >> \"$GITHUB_STEP_SUMMARY\" 2>/dev/null || true\n"
+        name: Snapshot the agent's patch
+        run: "set -euo pipefail\ncd \"$GITHUB_WORKSPACE\"\nmkdir -p /tmp/crivo-hr\n\necho \"=== Snapshotting the agent's source patch ===\"\ngit add -A\ngit diff --cached > /tmp/crivo-hr/patch.diff || true\ngit reset -q\necho \"Patch size: $(wc -l < /tmp/crivo-hr/patch.diff) lines\"\n\n# workflow_run events carry no dispatch inputs, so propagate them (plus the\n# source SHA) to the companion crivo-hr-benchmark workflow via the artifact.\n{\n  echo \"SPEC_FILE=$SPEC_FILE\"\n  echo \"GO_BRANCH=$GO_BRANCH\"\n  echo \"WRK2_RPS=$WRK2_RPS\"\n  echo \"WRK2_THREADS=$WRK2_THREADS\"\n  echo \"WRK2_DURATION=$WRK2_DURATION\"\n  echo \"HEAD_SHA=$HEAD_SHA\"\n  echo \"AGENT_RUN_ID=$AGENT_RUN_ID\"\n  echo \"ACTOR=$ACTOR\"\n} > /tmp/crivo-hr/benchmark-inputs.env\necho \"--- benchmark-inputs.env ---\"; cat /tmp/crivo-hr/benchmark-inputs.env\n"
       - if: always()
-        name: Upload results
+        name: Upload patch for the benchmark workflow
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           if-no-files-found: ignore
-          name: crivo-hr-results
+          name: crivo-hr-patch
           path: |-
             /tmp/crivo-hr/patch.diff
-            /tmp/crivo-hr/gates.txt
-            /tmp/crivo-hr/binary_sizes.json
-            /tmp/crivo-hr/baseline-perf/
-            /tmp/crivo-hr/patched-perf/
-            /tmp/crivo-hr-report/report.md
-            /tmp/crivo-hr-report/issue_title.txt
-            /tmp/crivo-hr-report/issue_body.md
+            /tmp/crivo-hr/benchmark-inputs.env
 
       - name: Upload agent artifacts
         if: always()
