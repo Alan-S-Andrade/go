@@ -41,7 +41,7 @@ engine: copilot
 # build + HotelReservation perf benchmark (which needs a real hardware PMU for
 # `sudo perf stat`) runs in the companion `crivo-hr-benchmark.yml` workflow on the
 # self-hosted crivo-pmu runner, triggered on this workflow's completion.
-runs-on: linux-x86
+runs-on: ubuntu-latest
 strict: false
 timeout-minutes: 180
 network:
