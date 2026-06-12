@@ -38,7 +38,7 @@ engine: copilot
 # Build/perf/wrk2 require real hardware: a self-hosted runner with an accessible
 # hardware PMU (for `sudo perf stat`) and enough cores to drive the wrk2 load.
 # GitHub-hosted runners expose no PMU and too few cores, so perf/wrk2 yield no data.
-runs-on: linux-x86
+runs-on: [self-hosted, linux, X64, crivo-pmu]
 # The agent only edits source files; gh-aw requires the agent job to be
 # read-only. All building, testing, gates, and benchmarking run as deterministic
 # post-steps (NOT through the model). The perf report is written to the job
@@ -81,19 +81,22 @@ pre-steps:
       go install github.com/securego/gosec/v2/cmd/gosec@latest
       go install golang.org/x/perf/cmd/benchstat@latest
 
-      # 3. wrk2 load generator
-      echo "📦 Installing wrk2..."
-      if ! command -v wrk2 &>/dev/null && ! command -v wrk &>/dev/null; then
-          [ -d /tmp/wrk2 ] && rm -rf /tmp/wrk2
-          git clone --depth 1 https://github.com/giltene/wrk2.git /tmp/wrk2
-          ( cd /tmp/wrk2 && make -j"$(nproc)" > /tmp/wrk2-build.log 2>&1; tail -3 /tmp/wrk2-build.log )
-          cp /tmp/wrk2/wrk /usr/local/bin/wrk2 2>/dev/null || cp /tmp/wrk2/wrk "$(go env GOPATH)/bin/wrk2"
-      fi
-
-      # 4. DeathStarBench
+      # 3. DeathStarBench (provides the workload services, the wrk2 Lua scripts,
+      # and a vendored wrk2 patched with the `-D <dist>` option used below).
       echo "📦 Cloning DeathStarBench..."
       if [ ! -d /tmp/dsb ]; then
           git clone --depth 1 https://github.com/delimitrou/DeathStarBench.git /tmp/dsb
+      fi
+
+      # 4. wrk2 load generator — build DeathStarBench's vendored wrk2, NOT
+      # giltene/wrk2 upstream. The mixed workload is driven with `-D exp`, an
+      # option only the DeathStarBench fork supports; upstream wrk2 rejects `-D`
+      # and silently prints its help text (yielding an empty load / no results).
+      echo "📦 Building DeathStarBench wrk2..."
+      if ! command -v wrk2 &>/dev/null; then
+          git -C /tmp/dsb submodule update --init --depth 1 wrk2/deps/luajit
+          ( cd /tmp/dsb/wrk2 && make -j"$(nproc)" > /tmp/wrk2-build.log 2>&1; tail -3 /tmp/wrk2-build.log )
+          cp /tmp/dsb/wrk2/wrk /usr/local/bin/wrk2 2>/dev/null || cp /tmp/dsb/wrk2/wrk "$(go env GOPATH)/bin/wrk2"
       fi
 
       # 5. Capability checks
