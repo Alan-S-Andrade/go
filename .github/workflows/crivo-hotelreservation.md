@@ -81,6 +81,10 @@ pre-steps:
 # ---------------------------------------------------------------------------
 post-steps:
   - name: Snapshot the agent's patch
+    # Run even if the Copilot CLI step was killed by the effective-token rail —
+    # the agent's source edits are already written to the workspace, so we still
+    # capture and benchmark them.
+    if: always()
     env:
       SPEC_FILE: ${{ inputs.spec_file }}
       GO_BRANCH: ${{ inputs.go_branch }}

@@ -25,8 +25,11 @@ permissions:
 
 jobs:
   benchmark:
-    # Only benchmark when the agent run actually succeeded.
-    if: github.event.workflow_run.conclusion == 'success'
+    # Run whenever the agent pipeline completes (success OR failure). The agent's
+    # Copilot step can be killed by the effective-token rail AFTER it has already
+    # written its source edits; the patch is still captured and uploaded, so we
+    # benchmark whatever the agent produced. Skip only explicit cancellations.
+    if: github.event.workflow_run.conclusion != 'cancelled'
     runs-on: [self-hosted, linux, X64, crivo-pmu]
     timeout-minutes: 180
     steps:
