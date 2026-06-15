@@ -1,0 +1,412 @@
+# Crivo2 multi-agent pipeline — deterministic PMU benchmark stage (no LLM).
+#
+# Triggered on completion of the "Crivo2 Producer" agent workflow. Runs on the
+# SELF-HOSTED crivo-pmu runner (real hardware PMU) and performs the deterministic,
+# hardware-dependent work:
+#   1. Download + apply the producer's patch onto the producer's source SHA.
+#   2. Build baseline (clean) + patched Go compilers (make.bash).
+#   3. Validation gates (style, vet, govulncheck, race, SSA tests, BCE counts).
+#   4. Build HotelReservation with both compilers.
+#   5. Drive load with wrk2 while collecting `perf stat` PMU/TMA counters.
+#   6. Generate the comparison report AND a machine-readable status.json, then
+#      upload `crivo2-results`.
+# The "Crivo2 Orchestrator" agent workflow runs on this workflow's completion and
+# decides RETRY / ACCEPT / REJECT / ESCALATE from status.json.
+name: Crivo2 Benchmark
+
+on:
+  workflow_run:
+    workflows: ["Crivo2 Producer"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  benchmark:
+    # Run on producer success OR failure (the producer's Copilot step can be killed
+    # by the effective-token rail after writing its edits; the patch is still
+    # captured). Skip only explicit cancellations.
+    if: github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: [self-hosted, linux, X64, crivo-pmu]
+    timeout-minutes: 180
+    steps:
+      - name: Checkout source at the producer's SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - name: Download the producer's patch
+        id: dl
+        uses: actions/download-artifact@v4
+        with:
+          name: crivo2-patch
+          path: /tmp/crivo2-patch
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+        continue-on-error: true
+
+      - name: Apply patch and load state
+        id: apply
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/crivo2
+          : > /tmp/crivo2/error_log.txt
+          echo "none" > /tmp/crivo2/failed_phase.txt
+
+          # Load loop state (ATTEMPT/MAX_RETRIES/SPEC_FILE/wrk2/...) as early as
+          # possible so status.json carries it even on the no-patch path.
+          if [ -f /tmp/crivo2-patch/state.env ]; then
+            cat /tmp/crivo2-patch/state.env >> "$GITHUB_ENV"
+            echo "--- state.env ---"; cat /tmp/crivo2-patch/state.env
+          fi
+
+          if [ "${{ steps.dl.outcome }}" != "success" ] || [ ! -f /tmp/crivo2-patch/patch.diff ]; then
+            echo "No crivo2-patch artifact — nothing to benchmark."
+            echo "no_patch" > /tmp/crivo2/failed_phase.txt
+            echo "The producer did not upload a crivo2-patch artifact." > /tmp/crivo2/error_log.txt
+            echo "have_patch=false" >> "$GITHUB_OUTPUT"
+            echo "apply_ok=false"  >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          cp /tmp/crivo2-patch/patch.diff /tmp/crivo2/patch.diff
+          LINES=$(wc -l < /tmp/crivo2/patch.diff)
+          echo "patch_lines=$LINES" >> "$GITHUB_OUTPUT"
+          echo "Patch size: $LINES lines"
+
+          if [ ! -s /tmp/crivo2/patch.diff ]; then
+            echo "⚠ Empty patch — the producer made no source changes."
+            echo "empty_patch" > /tmp/crivo2/failed_phase.txt
+            echo "The producer's patch is empty (no source changes were captured)." > /tmp/crivo2/error_log.txt
+            echo "have_patch=false" >> "$GITHUB_OUTPUT"
+            echo "apply_ok=false"  >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "have_patch=true" >> "$GITHUB_OUTPUT"
+
+          cd "$GITHUB_WORKSPACE"
+          if git apply --whitespace=nowarn /tmp/crivo2/patch.diff 2> /tmp/crivo2/apply_err.txt; then
+            echo "✅ Patch applied."
+            echo "apply_ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "❌ git apply failed:"; cat /tmp/crivo2/apply_err.txt
+            echo "apply" > /tmp/crivo2/failed_phase.txt
+            { echo "git apply failed for the producer's patch:"; cat /tmp/crivo2/apply_err.txt; } > /tmp/crivo2/error_log.txt
+            echo "apply_ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Select Go bootstrap toolchain
+        if: steps.apply.outputs.apply_ok == 'true'
+        run: |
+          set -euo pipefail
+          if [ -x "$HOME/src/go/bin/go" ]; then
+            GOBIN_DIR="$HOME/src/go/bin"
+          elif command -v go >/dev/null 2>&1 && ! go version 2>&1 | grep -qi gccgo; then
+            GOBIN_DIR="$(dirname "$(command -v go)")"
+          elif [ -x /usr/local/go/bin/go ]; then
+            GOBIN_DIR="/usr/local/go/bin"
+          else
+            echo "❌ No suitable Go bootstrap toolchain found."; exit 1
+          fi
+          echo "$GOBIN_DIR" >> "$GITHUB_PATH"
+          echo "GOROOT_BOOTSTRAP=$("$GOBIN_DIR/go" env GOROOT)" >> "$GITHUB_ENV"
+          echo "Using bootstrap Go: $("$GOBIN_DIR/go" version)"
+
+      - name: Bootstrap benchmarking toolchain
+        if: steps.apply.outputs.apply_ok == 'true'
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/crivo-venv
+          source /tmp/crivo-venv/bin/activate
+          pip install --quiet pyyaml
+          go install golang.org/x/tools/cmd/goimports@latest
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          if [ ! -d /tmp/dsb ]; then
+            git clone --depth 1 https://github.com/delimitrou/DeathStarBench.git /tmp/dsb
+          fi
+          if ! command -v wrk2 &>/dev/null && [ ! -x /tmp/dsb/wrk2/wrk ]; then
+            git -C /tmp/dsb submodule update --init --depth 1 wrk2/deps/luajit
+            ( cd /tmp/dsb/wrk2 && make -j"$(nproc)" > /tmp/wrk2-build.log 2>&1; tail -3 /tmp/wrk2-build.log )
+            cp /tmp/dsb/wrk2/wrk "$(go env GOPATH)/bin/wrk2" 2>/dev/null || sudo cp /tmp/dsb/wrk2/wrk /usr/local/bin/wrk2 2>/dev/null || true
+          fi
+          command -v perf &>/dev/null && echo "✅ perf: $(perf --version 2>&1 | head -1)" || echo "⚠ perf not available"
+          echo "✅ Bootstrap complete."
+
+      - name: Build baseline + patched compilers
+        id: build_compilers
+        if: steps.apply.outputs.apply_ok == 'true'
+        run: |
+          set -euo pipefail
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          mkdir -p /tmp/crivo2
+
+          echo "=== Building BASELINE compiler (clean clone) ==="
+          rm -rf /tmp/go2-baseline
+          git -C "$GITHUB_WORKSPACE" stash -q || true
+          git clone -q "$GITHUB_WORKSPACE" /tmp/go2-baseline
+          git -C "$GITHUB_WORKSPACE" stash pop -q || true
+          ( cd /tmp/go2-baseline/src && ./make.bash > /tmp/crivo2/baseline-make.log 2>&1; tail -6 /tmp/crivo2/baseline-make.log )
+          echo "Baseline: $(/tmp/go2-baseline/bin/go version)"
+
+          echo "=== Building PATCHED compiler ==="
+          if ( cd "$GITHUB_WORKSPACE/src" && ./make.bash > /tmp/crivo2/patched-make.log 2>&1 ); then
+            tail -6 /tmp/crivo2/patched-make.log
+            echo "Patched: $("$GITHUB_WORKSPACE/bin/go" version)"
+            echo "patched_build=ok" >> "$GITHUB_OUTPUT"
+          else
+            echo "❌ PATCHED build FAILED — the producer's edit does not compile."
+            tail -40 /tmp/crivo2/patched-make.log
+            echo "build" > /tmp/crivo2/failed_phase.txt
+            { echo "Patched compiler build (make.bash) failed:"; echo; tail -120 /tmp/crivo2/patched-make.log; } > /tmp/crivo2/error_log.txt
+            echo "patched_build=failed" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validation gates (patched compiler)
+        if: steps.build_compilers.outputs.patched_build == 'ok'
+        run: |
+          set -uo pipefail
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p /tmp/crivo2
+          GATES=/tmp/crivo2/gates.txt; : > "$GATES"
+
+          echo "=== Gate 1: Style (goimports) ==="
+          if [ -z "$(goimports -l src/cmd/compile/internal/ssa/*.go 2>&1 | head -20)" ]; then echo "style=PASS" | tee -a "$GATES"; else echo "style=FAIL" | tee -a "$GATES"; fi
+          echo "=== Gate 2: go vet ==="
+          if bin/go vet cmd/compile/internal/ssa > /tmp/crivo2/vet.log 2>&1; then echo "vet=PASS" | tee -a "$GATES"; else echo "vet=FAIL" | tee -a "$GATES"; tail -10 /tmp/crivo2/vet.log; fi
+          echo "=== Gate 3: Security (govulncheck) ==="
+          govulncheck ./cmd/compile/... > /tmp/crivo2/vuln.log 2>&1 && echo "security=PASS" | tee -a "$GATES" || echo "security=DONE" | tee -a "$GATES"
+          echo "=== Gate 4: Race detector ==="
+          if bin/go test -race cmd/compile/internal/ssa -count=1 -timeout 300s > /tmp/crivo2/race.log 2>&1; then echo "race=PASS" | tee -a "$GATES"; else echo "race=FAIL" | tee -a "$GATES"; tail -20 /tmp/crivo2/race.log; fi
+          echo "=== Gate 5: SSA tests ==="
+          if bin/go test cmd/compile/internal/ssa -count=1 > /tmp/crivo2/ssatest.log 2>&1; then echo "tests=PASS" | tee -a "$GATES"; else echo "tests=FAIL" | tee -a "$GATES"; tail -20 /tmp/crivo2/ssatest.log; fi
+          echo "=== BCE opportunity counts (baseline vs patched) ==="
+          BASE_BCE=$(/tmp/go2-baseline/bin/go build -gcflags="-d=ssa/check_bce/debug=1" std 2>&1 | wc -l)
+          PATCH_BCE=$(bin/go build -gcflags="-d=ssa/check_bce/debug=1" std 2>&1 | wc -l)
+          echo "bce_baseline=$BASE_BCE" | tee -a "$GATES"
+          echo "bce_patched=$PATCH_BCE" | tee -a "$GATES"
+
+      - name: Build HotelReservation (baseline + patched)
+        if: steps.build_compilers.outputs.patched_build == 'ok'
+        run: |
+          set -euo pipefail
+          cd /tmp/dsb/hotelReservation
+          SERVICES="frontend geo profile rate recommendation reservation search user"
+          mkdir -p /tmp/crivo2/baseline /tmp/crivo2/patched
+          echo "=== Building HotelReservation with BASELINE compiler ==="
+          for svc in $SERVICES; do
+            GOROOT=/tmp/go2-baseline PATH="/tmp/go2-baseline/bin:$PATH" \
+              /tmp/go2-baseline/bin/go build -o "/tmp/crivo2/baseline/$svc" "./cmd/$svc/" 2>&1 | tail -3
+            ls -lh "/tmp/crivo2/baseline/$svc" 2>/dev/null || echo "  $svc FAILED"
+          done
+          echo "=== Building HotelReservation with PATCHED compiler ==="
+          for svc in $SERVICES; do
+            GOROOT="$GITHUB_WORKSPACE" PATH="$GITHUB_WORKSPACE/bin:$PATH" \
+              "$GITHUB_WORKSPACE/bin/go" build -o "/tmp/crivo2/patched/$svc" "./cmd/$svc/" 2>&1 | tail -3
+            ls -lh "/tmp/crivo2/patched/$svc" 2>/dev/null || echo "  $svc FAILED"
+          done
+          python3 -c "
+          import os, json
+          services = 'frontend geo profile rate recommendation reservation search user'.split()
+          base = {s: os.path.getsize(f'/tmp/crivo2/baseline/{s}') for s in services if os.path.exists(f'/tmp/crivo2/baseline/{s}')}
+          patch = {s: os.path.getsize(f'/tmp/crivo2/patched/{s}') for s in services if os.path.exists(f'/tmp/crivo2/patched/{s}')}
+          json.dump({'baseline': base, 'patched': patch}, open('/tmp/crivo2/binary_sizes.json','w'), indent=2)
+          "
+
+      - name: Perf stat under wrk2 load (baseline + patched)
+        if: steps.build_compilers.outputs.patched_build == 'ok'
+        env:
+          WRK2_RPS: ${{ env.WRK2_RPS }}
+          WRK2_THREADS: ${{ env.WRK2_THREADS }}
+          WRK2_DURATION: ${{ env.WRK2_DURATION }}
+        run: |
+          set -uo pipefail
+          cd /tmp/dsb/hotelReservation
+          : "${WRK2_RPS:=1500000}"; : "${WRK2_THREADS:=80}"; : "${WRK2_DURATION:=60}"
+          PERF_EVENTS="cycles,instructions,L1-icache-load-misses,iTLB-load-misses,L1-dcache-loads,L1-dcache-load-misses,LLC-load-misses,branch-load-misses,branch-misses,r2424"
+          PERF_TMA="tma_backend_bound,tma_bad_speculation,tma_frontend_bound,tma_retiring"
+          SERVICES="geo profile rate recommendation reservation search user frontend"
+
+          cat > /tmp/crivo2-compose-infra.yml <<'EOF'
+          version: "3.8"
+          services:
+            consul:  { image: hashicorp/consul:latest, ports: ["8500:8500"], restart: unless-stopped }
+            jaeger:  { image: jaegertracing/all-in-one:latest, ports: ["6831:6831/udp", "16686:16686"], restart: unless-stopped }
+            memcached-rate:    { image: memcached:latest, ports: ["11214:11211"], restart: unless-stopped }
+            memcached-profile: { image: memcached:latest, ports: ["11213:11211"], restart: unless-stopped }
+            memcached-reserve: { image: memcached:latest, ports: ["11215:11211"], restart: unless-stopped }
+            mongodb-geo:            { image: "mongo:5.0", ports: ["27018:27017"], restart: unless-stopped }
+            mongodb-profile:        { image: "mongo:5.0", ports: ["27019:27017"], restart: unless-stopped }
+            mongodb-rate:           { image: "mongo:5.0", ports: ["27020:27017"], restart: unless-stopped }
+            mongodb-recommendation: { image: "mongo:5.0", ports: ["27021:27017"], restart: unless-stopped }
+            mongodb-reservation:    { image: "mongo:5.0", ports: ["27022:27017"], restart: unless-stopped }
+            mongodb-user:           { image: "mongo:5.0", ports: ["27023:27017"], restart: unless-stopped }
+          EOF
+
+          cat > /tmp/dsb/hotelReservation/config.json <<'EOF'
+          {
+            "consulAddress": "localhost:8500", "jaegerAddress": "localhost:6831", "FrontendPort": "5000",
+            "GeoPort": "8083", "GeoMongoAddress": "localhost:27018",
+            "ProfilePort": "8081", "ProfileMongoAddress": "localhost:27019", "ProfileMemcAddress": "localhost:11213",
+            "RatePort": "8084", "RateMongoAddress": "localhost:27020", "RateMemcAddress": "localhost:11214",
+            "RecommendPort": "8085", "RecommendMongoAddress": "localhost:27021",
+            "ReservePort": "8087", "ReserveMongoAddress": "localhost:27022", "ReserveMemcAddress": "localhost:11215",
+            "SearchPort": "8082", "UserPort": "8086", "UserMongoAddress": "localhost:27023", "KnativeDomainName": ""
+          }
+          EOF
+
+          docker compose -f /tmp/crivo2-compose-infra.yml up -d 2>&1 | tail -5
+          sleep 15
+          for i in $(seq 1 30); do curl -sf http://localhost:8500/v1/status/leader >/dev/null 2>&1 && { echo "✅ Consul ready"; break; }; sleep 2; done
+
+          run_variant () {
+            local variant="$1" outdir="/tmp/crivo2/${1}-perf"
+            mkdir -p "$outdir"
+            echo "=== Perf stat under load: $variant ==="
+            for svc in $SERVICES; do /tmp/crivo2/$variant/$svc & echo $! > /tmp/crivo2-${svc}.pid; done
+            sleep 15
+            for i in $(seq 1 10); do curl -sf http://localhost:5000/ >/dev/null 2>&1 && { echo "✅ frontend up"; break; }; sleep 2; done
+            if command -v perf &>/dev/null; then
+              sudo perf stat -a -e "$PERF_EVENTS" -M "$PERF_TMA" -o "$outdir/perf_stat.txt" -- sleep "$WRK2_DURATION" &
+              local perf_pid=$!
+              local wrk_cmd; wrk_cmd=$(command -v wrk2 2>/dev/null || echo /tmp/dsb/wrk2/wrk)
+              LUA_PATH="/usr/share/lua/5.1/?.lua;/usr/share/lua/5.1/?/init.lua;;" \
+              LUA_CPATH="/usr/lib/x86_64-linux-gnu/lua/5.1/?.so;;" \
+              "$wrk_cmd" -D exp -t"$WRK2_THREADS" -c100 -d"$WRK2_DURATION" -L \
+                -s /tmp/dsb/hotelReservation/wrk2/scripts/hotel-reservation/mixed-workload_type_1.lua \
+                http://127.0.0.1:5000 -R"$WRK2_RPS" > "$outdir/wrk2_output.txt" 2>&1 || true
+              wait $perf_pid 2>/dev/null || true
+              echo "--- $variant perf_stat ---"; cat "$outdir/perf_stat.txt" 2>/dev/null || true
+            else
+              echo "⚠ perf unavailable"
+            fi
+            for svc in $SERVICES; do local p; p=$(cat /tmp/crivo2-${svc}.pid 2>/dev/null || true); [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
+            wait 2>/dev/null || true
+          }
+          run_variant baseline
+          run_variant patched
+          docker compose -f /tmp/crivo2-compose-infra.yml down 2>&1 | tail -3 || true
+          echo "✅ Benchmarking complete."
+
+      - name: Generate perf report
+        if: steps.apply.outputs.have_patch == 'true'
+        env:
+          SPEC_FILE: ${{ env.SPEC_FILE }}
+          WRK2_RPS: ${{ env.WRK2_RPS }}
+          WRK2_THREADS: ${{ env.WRK2_THREADS }}
+          WRK2_DURATION: ${{ env.WRK2_DURATION }}
+          ACTOR: ${{ env.ACTOR }}
+          ATTEMPT: ${{ env.ATTEMPT }}
+          MAX_RETRIES: ${{ env.MAX_RETRIES }}
+          PRODUCER_RUN_ID: ${{ env.PRODUCER_RUN_ID }}
+          BENCH_RUN_ID: ${{ github.run_id }}
+          BUILD_STATUS: ${{ steps.build_compilers.outputs.patched_build }}
+        run: |
+          set -uo pipefail
+          source /tmp/crivo-venv/bin/activate 2>/dev/null || true
+          : "${SPEC_FILE:=unknown.yaml}"; : "${WRK2_RPS:=1500000}"; : "${WRK2_THREADS:=80}"; : "${WRK2_DURATION:=60}"
+          mkdir -p /tmp/crivo2-report/baseline /tmp/crivo2-report/patched
+          cp /tmp/crivo2/baseline-perf/* /tmp/crivo2-report/baseline/ 2>/dev/null || true
+          cp /tmp/crivo2/patched-perf/*  /tmp/crivo2-report/patched/  2>/dev/null || true
+          cp /tmp/crivo2/binary_sizes.json /tmp/crivo2-report/ 2>/dev/null || true
+          REPORT=/tmp/crivo2-report/report.md
+          python3 "$GITHUB_WORKSPACE/.github/crivo/scripts/hotelreservation_perf_report.py" /tmp/crivo2-report --output "$REPORT" 2>/dev/null || true
+
+          BODY=/tmp/crivo2-report/issue_body.md
+          {
+            echo "# 🏨 Crivo2 HotelReservation Performance Report"
+            echo
+            echo "- **Spec**: \`$SPEC_FILE\`"
+            echo "- **Attempt**: ${ATTEMPT:-1} of up to ${MAX_RETRIES:-5} retries"
+            echo "- **wrk2 config**: $WRK2_RPS RPS, ${WRK2_THREADS}T/100C, ${WRK2_DURATION}s, -D exp"
+            echo "- **Triggered by**: @${ACTOR:-unknown}"
+            echo "- **Producer run**: ${PRODUCER_RUN_ID:-?}   **Benchmark run**: $BENCH_RUN_ID (self-hosted crivo-pmu)"
+            echo "- **Patched compiler build**: ${BUILD_STATUS:-unknown}"
+            echo
+            echo "## Validation Gates"
+            echo '```'; cat /tmp/crivo2/gates.txt 2>/dev/null || echo "(no gate results — patched build failed)"; echo '```'
+            echo "## perf stat — baseline"
+            echo '```'; cat /tmp/crivo2/baseline-perf/perf_stat.txt 2>/dev/null || echo "(none)"; echo '```'
+            echo "## perf stat — patched"
+            echo '```'; cat /tmp/crivo2/patched-perf/perf_stat.txt 2>/dev/null || echo "(none)"; echo '```'
+            if [ -f "$REPORT" ]; then echo; echo "## Generated Report"; echo; cat "$REPORT"; fi
+            echo
+            echo "## Patch Diff"
+            echo '```diff'; head -400 /tmp/crivo2/patch.diff 2>/dev/null || echo "(empty)"; echo '```'
+          } > "$BODY"
+          cat "$BODY" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Emit status.json
+        if: always()
+        env:
+          HAVE_PATCH: ${{ steps.apply.outputs.have_patch }}
+          PATCHED_BUILD: ${{ steps.build_compilers.outputs.patched_build }}
+          PATCH_LINES: ${{ steps.apply.outputs.patch_lines }}
+          ATTEMPT: ${{ env.ATTEMPT }}
+          MAX_RETRIES: ${{ env.MAX_RETRIES }}
+          SPEC_FILE: ${{ env.SPEC_FILE }}
+          WRK2_RPS: ${{ env.WRK2_RPS }}
+          WRK2_THREADS: ${{ env.WRK2_THREADS }}
+          WRK2_DURATION: ${{ env.WRK2_DURATION }}
+          ACTOR: ${{ env.ACTOR }}
+          PRODUCER_RUN_ID: ${{ env.PRODUCER_RUN_ID }}
+          BENCH_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/crivo2
+          python3 - <<'PY'
+          import json, os, re
+          def read(p, d=''):
+              try: return open(p).read()
+              except Exception: return d
+          failed_phase = (read('/tmp/crivo2/failed_phase.txt','none').strip() or 'none')
+          error_log = read('/tmp/crivo2/error_log.txt','')[-6000:]
+          gates = dict(re.findall(r'^(\w+)=(.+)$', read('/tmp/crivo2/gates.txt',''), re.M))
+          have_patch = os.environ.get('HAVE_PATCH','false') == 'true'
+          patched_build = os.environ.get('PATCHED_BUILD','') or 'skipped'
+          have_perf = os.path.exists('/tmp/crivo2/patched-perf/perf_stat.txt')
+          def i(k, dv):
+              try: return int(os.environ.get(k, dv) or dv)
+              except Exception: return int(dv)
+          ok = have_patch and patched_build == 'ok' and have_perf and failed_phase == 'none'
+          status = {
+            'ok': ok,
+            'failed_phase': failed_phase,
+            'attempt': i('ATTEMPT', '1'),
+            'max_retries': i('MAX_RETRIES', '5'),
+            'spec_file': os.environ.get('SPEC_FILE','unknown'),
+            'actor': os.environ.get('ACTOR',''),
+            'have_patch': have_patch,
+            'have_perf': have_perf,
+            'patched_build': patched_build,
+            'patch_lines': i('PATCH_LINES', '0'),
+            'gates': gates,
+            'wrk2': {'rps': os.environ.get('WRK2_RPS',''), 'threads': os.environ.get('WRK2_THREADS',''), 'duration': os.environ.get('WRK2_DURATION','')},
+            'error_log': error_log,
+            'producer_run_id': os.environ.get('PRODUCER_RUN_ID',''),
+            'benchmark_run_id': os.environ.get('BENCH_RUN_ID',''),
+          }
+          json.dump(status, open('/tmp/crivo2/status.json','w'), indent=2)
+          print(json.dumps({k: v for k, v in status.items() if k != 'error_log'}, indent=2))
+          PY
+          echo "--- status.json ---"; cat /tmp/crivo2/status.json
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crivo2-results
+          path: |
+            /tmp/crivo2/status.json
+            /tmp/crivo2/patch.diff
+            /tmp/crivo2/gates.txt
+            /tmp/crivo2/binary_sizes.json
+            /tmp/crivo2/baseline-perf/
+            /tmp/crivo2/patched-perf/
+            /tmp/crivo2-report/report.md
+            /tmp/crivo2-report/issue_body.md
+          if-no-files-found: ignore

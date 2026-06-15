@@ -1,0 +1,135 @@
+# Crivo2 multi-agent pipeline — deterministic executor (no LLM).
+#
+# Runs on completion of the "Crivo2 Orchestrator" agent workflow, which uploaded a
+# `crivo2-decision` bundle (decision.json + status.json + prev_patch.diff + report.md).
+# This workflow carries out the orchestrator's single decision with real permissions:
+#   - RETRY    → re-dispatch "Crivo2 Producer" (attempt+1) with the distilled error
+#                and the previous patch so it can fix the failure.
+#   - ACCEPT / REJECT / ESCALATE → file (or comment) the terminal report issue.
+# This is the only Crivo2 component that holds actions:write / issues:write.
+name: Crivo2 Act
+
+on:
+  workflow_run:
+    workflows: ["Crivo2 Orchestrator"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write
+  issues: write
+
+jobs:
+  act:
+    if: github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the orchestrator's decision bundle
+        id: dl
+        uses: actions/download-artifact@v4
+        with:
+          name: crivo2-decision
+          path: /tmp/crivo2-decision
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+        continue-on-error: true
+
+      - name: Locate decision files
+        id: loc
+        run: |
+          set -uo pipefail
+          DEC="$(find /tmp/crivo2-decision -type f -name decision.json | head -1 || true)"
+          STA="$(find /tmp/crivo2-decision -type f -name status.json | head -1 || true)"
+          PAT="$(find /tmp/crivo2-decision -type f -name prev_patch.diff | head -1 || true)"
+          REP="$(find /tmp/crivo2-decision -type f -name report.md | head -1 || true)"
+          if [ -z "$DEC" ]; then
+            echo "No decision.json found — nothing to do."
+            echo "have=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "have=true" >> "$GITHUB_OUTPUT"
+          echo "DEC=$DEC" >> "$GITHUB_ENV"
+          echo "STA=${STA:-}" >> "$GITHUB_ENV"
+          echo "PAT=${PAT:-}" >> "$GITHUB_ENV"
+          echo "REP=${REP:-}" >> "$GITHUB_ENV"
+          ACTION="$(python3 -c "import json;print(json.load(open('$DEC')).get('action','ESCALATE'))")"
+          echo "ACTION=$ACTION" >> "$GITHUB_ENV"
+          echo "Decision action: $ACTION"
+          echo "--- decision.json ---"; cat "$DEC"
+
+      - name: Retry — re-dispatch the producer
+        if: steps.loc.outputs.have == 'true' && env.ACTION == 'RETRY'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Defense in depth: never retry past the budget even if the agent says RETRY.
+          python3 - "$DEC" "$STA" "$PAT" <<'PY' > /tmp/crivo2-dispatch.json
+          import json, sys
+          dec = json.load(open(sys.argv[1]))
+          sta = json.load(open(sys.argv[2])) if sys.argv[2] else {}
+          prev = open(sys.argv[3]).read() if sys.argv[3] else ""
+          attempt = int(dec.get("attempt", sta.get("attempt", 1)) or 1)
+          max_retries = int(sta.get("max_retries", 5) or 5)
+          next_attempt = int(dec.get("next_attempt", attempt + 1) or attempt + 1)
+          if attempt >= max_retries:
+              print(json.dumps({"_escalate": True}))
+              sys.exit(0)
+          wrk = sta.get("wrk2", {}) or {}
+          inputs = {
+              "spec_file": str(sta.get("spec_file", "")),
+              "attempt": str(next_attempt),
+              "max_retries": str(max_retries),
+              "error_context": (dec.get("error_context") or sta.get("error_log") or "")[:6000],
+              "prev_patch": prev[:50000],
+              "wrk2_rps": str(wrk.get("rps") or "1500000"),
+              "wrk2_duration": str(wrk.get("duration") or "60"),
+              "wrk2_threads": str(wrk.get("threads") or "80"),
+          }
+          print(json.dumps({"ref": "main", "inputs": inputs}))
+          PY
+
+          if python3 -c "import json,sys; sys.exit(0 if json.load(open('/tmp/crivo2-dispatch.json')).get('_escalate') else 1)"; then
+            echo "Retry budget exhausted — escalating instead."
+            echo "ACTION=ESCALATE" >> "$GITHUB_ENV"
+          else
+            echo "Dispatching Crivo2 Producer (attempt $(python3 -c "import json;print(json.load(open('/tmp/crivo2-dispatch.json'))['inputs']['attempt'])"))..."
+            gh api -X POST "repos/$REPO/actions/workflows/crivo2-producer.lock.yml/dispatches" \
+              --input /tmp/crivo2-dispatch.json
+            echo "✅ Producer retry dispatched."
+          fi
+
+      - name: Terminal — file the report issue
+        # Runs for ACCEPT/REJECT/ESCALATE, including a RETRY downgraded to ESCALATE above.
+        if: steps.loc.outputs.have == 'true' && env.ACTION != 'RETRY'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          ACTION="$ACTION"
+          TITLE="$(python3 -c "import json;d=json.load(open('$DEC'));print(d.get('issue_title') or '[crivo2] '+d.get('action','result'))")"
+
+          BODY=/tmp/crivo2-issue.md
+          {
+            echo "## 🧭 Crivo2 Orchestrator verdict: $ACTION"
+            echo
+            python3 -c "import json;d=json.load(open('$DEC'));print(d.get('issue_body') or d.get('reason') or '')"
+            echo
+            if [ -n "${REP:-}" ] && [ -f "$REP" ]; then
+              echo "---"; echo; echo "## 📊 Benchmark report"; echo; cat "$REP"
+            fi
+            printf '\n---\n*Filed by crivo2-act from %s*\n' "$RUN_URL"
+          } > "$BODY"
+
+          gh label create crivo2 --repo "$REPO" --color 1d76db --force >/dev/null 2>&1 || true
+          ISSUE="$(gh issue list --repo "$REPO" --label crivo2 --state open --limit 1 --json number --jq '.[0].number' 2>/dev/null || true)"
+          if [ -n "$ISSUE" ] && [ "$ISSUE" != "null" ]; then
+            echo "Commenting on issue #$ISSUE"
+            gh issue comment "$ISSUE" --repo "$REPO" --body-file "$BODY"
+          else
+            echo "Creating a new crivo2 issue"
+            gh issue create --repo "$REPO" --title "$TITLE" --label crivo2 --body-file "$BODY"
+          fi
