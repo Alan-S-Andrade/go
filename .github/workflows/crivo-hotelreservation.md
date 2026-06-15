@@ -106,8 +106,17 @@ post-steps:
       mkdir -p /tmp/crivo-hr
 
       echo "=== Snapshotting the agent's source patch ==="
+      # Diff against the base SHA the run started on, NOT just the working-tree
+      # diff: on a clean finish the agent COMMITS its edit (so `git diff` is empty),
+      # while on an interrupted run the edit is left uncommitted. Staging everything
+      # and diffing against $HEAD_SHA captures committed + staged + untracked changes
+      # in both cases.
       git add -A
-      git diff --cached > /tmp/crivo-hr/patch.diff || true
+      if git rev-parse -q --verify "$HEAD_SHA^{commit}" >/dev/null 2>&1; then
+          git diff --cached "$HEAD_SHA" > /tmp/crivo-hr/patch.diff || true
+      else
+          git diff --cached > /tmp/crivo-hr/patch.diff || true
+      fi
       git reset -q
       echo "Patch size: $(wc -l < /tmp/crivo-hr/patch.diff) lines"
 
