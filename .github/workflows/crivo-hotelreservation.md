@@ -35,6 +35,12 @@ on:
 permissions:
   contents: read
 engine: copilot
+# Raise the AWF effective-token cap (default 25M). Implementing a non-trivial SSA
+# optimization on the Go compiler exhausts the 25M budget mid-edit (observed:
+# "429 Maximum effective tokens exceeded (25151851 / 25000000)"), so the agent's
+# patch is left partial/unformatted. 75M gives headroom to finish + gofmt + add a
+# test fixture. enableTokenSteering (warnings at 80/90/95/99%) is already on.
+max-effective-tokens: 75000000
 # The agent job only EDITS Go source — it does no building or benchmarking — so it
 # runs on a GitHub-hosted runner (gh-aw's firewall sandbox works there). It uploads
 # the resulting source patch as the `crivo-hr-patch` artifact. The deterministic
