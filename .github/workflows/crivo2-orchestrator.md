@@ -127,6 +127,11 @@ Key fields in `status.json`:
 - `attempt` / `max_retries` — the current attempt and the retry budget.
 - `error_log` — the apply/compile error (when failed).
 - `gates` — style / vet / security / race / tests, plus `bce_baseline` / `bce_patched`.
+- `frontend_score` — the **authoritative** tiered frontend verdict (may be `null` if
+  perf was missing). Fields: `verdict` (`ACCEPT`/`NEUTRAL`/`REJECT`), `weighted_score`
+  (positive = patched faster), `ipc_improvement_pct` (T0, the dominant signal), plus
+  per-tier/per-metric detail. It is work-normalized (IPC + per-instruction MPKI) and
+  noise-banded, so it does **not** flag run-to-run jitter as a regression.
 
 ## Step 2: Decide
 
@@ -139,12 +144,19 @@ Apply this policy:
      decisive lines.
    - If `attempt >= max_retries` → **ESCALATE** (retry budget exhausted).
 
-2. **Benchmark succeeded** (`ok == true`): judge the result.
-   - **ACCEPT** if the gates are healthy (no `vet=FAIL` / `race=FAIL` / `tests=FAIL`) and
-     the patch does not significantly regress performance (consider cycles/instructions
-     and the report's verdict; a real optimization should not clearly worsen perf).
-   - **REJECT** if gates fail or the patch clearly regresses performance.
-   - Either way the result is terminal — the report will be filed as an issue.
+2. **Benchmark succeeded** (`ok == true`): the `frontend_score` is authoritative.
+   - **REJECT** if a *blocking* correctness gate fails — `vet=FAIL`, `race=FAIL`, or
+     `tests=FAIL` — **or** if `frontend_score.verdict == "REJECT"` (a clear, work-normalized
+     IPC/frontend regression beyond the noise band).
+   - **ACCEPT** otherwise, i.e. blocking gates pass and `frontend_score.verdict` is
+     `"ACCEPT"` or `"NEUTRAL"`. Treat `NEUTRAL` (within the noise band) as acceptable —
+     do **not** reject on jitter, on absolute machine-wide counter deltas, on a `style`
+     warning, or on a tiny BCE-count wiggle; those are not regressions.
+   - If `frontend_score` is `null` (perf unavailable), fall back to the gates: REJECT only
+     on a blocking-gate failure, otherwise ACCEPT.
+   - In `issue_body`, lead with the `frontend_score` verdict, `weighted_score`, and
+     `ipc_improvement_pct`, then the rationale. Either way the result is terminal — the
+     report will be filed as an issue.
 
 ## Step 3: Write the decision
 

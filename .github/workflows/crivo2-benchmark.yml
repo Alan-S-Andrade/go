@@ -227,7 +227,7 @@ jobs:
           set -uo pipefail
           cd /tmp/dsb/hotelReservation
           : "${WRK2_RPS:=1500000}"; : "${WRK2_THREADS:=80}"; : "${WRK2_DURATION:=60}"
-          PERF_EVENTS="cycles,instructions,L1-icache-load-misses,iTLB-load-misses,L1-dcache-loads,L1-dcache-load-misses,LLC-load-misses,branch-load-misses,branch-misses,r2424"
+          PERF_EVENTS="cycles,instructions,L1-icache-load-misses,iTLB-load-misses,L1-dcache-loads,L1-dcache-load-misses,LLC-load-misses,branch-load-misses,branch-misses,r2424,baclears.any"
           PERF_TMA="tma_backend_bound,tma_bad_speculation,tma_frontend_bound,tma_retiring"
           SERVICES="geo profile rate recommendation reservation search user frontend"
 
@@ -316,6 +316,14 @@ jobs:
           REPORT=/tmp/crivo2-report/report.md
           python3 "$GITHUB_WORKSPACE/.github/crivo/scripts/hotelreservation_perf_report.py" /tmp/crivo2-report --output "$REPORT" 2>/dev/null || true
 
+          # Frontend tiered verdict score (T0 IPC >> T1 i-front MPKI > T2 secondary).
+          # Authoritative basis for the orchestrator's ACCEPT/REJECT on frontend apps.
+          FSCORE_MD=/tmp/crivo2/frontend_score.md
+          python3 "$GITHUB_WORKSPACE/.github/crivo/scripts/frontend_tiered_score.py" \
+            --report-dir /tmp/crivo2-report --spec "$SPEC_FILE" \
+            --json /tmp/crivo2/frontend_score.json --output "$FSCORE_MD" > /dev/null 2>&1 || true
+          echo "=== frontend_score.json ==="; cat /tmp/crivo2/frontend_score.json 2>/dev/null || echo "(none)"
+
           BODY=/tmp/crivo2-report/issue_body.md
           {
             echo "# 🏨 Crivo2 HotelReservation Performance Report"
@@ -327,6 +335,7 @@ jobs:
             echo "- **Producer run**: ${PRODUCER_RUN_ID:-?}   **Benchmark run**: $BENCH_RUN_ID (self-hosted crivo-pmu)"
             echo "- **Patched compiler build**: ${BUILD_STATUS:-unknown}"
             echo
+            if [ -f "$FSCORE_MD" ]; then cat "$FSCORE_MD"; echo; fi
             echo "## Validation Gates"
             echo '```'; cat /tmp/crivo2/gates.txt 2>/dev/null || echo "(no gate results — patched build failed)"; echo '```'
             echo "## perf stat — baseline"
@@ -373,6 +382,10 @@ jobs:
               try: return int(os.environ.get(k, dv) or dv)
               except Exception: return int(dv)
           ok = have_patch and patched_build == 'ok' and have_perf and failed_phase == 'none'
+          try:
+              frontend_score = json.load(open('/tmp/crivo2/frontend_score.json'))
+          except Exception:
+              frontend_score = None
           status = {
             'ok': ok,
             'failed_phase': failed_phase,
@@ -385,6 +398,7 @@ jobs:
             'patched_build': patched_build,
             'patch_lines': i('PATCH_LINES', '0'),
             'gates': gates,
+            'frontend_score': frontend_score,
             'wrk2': {'rps': os.environ.get('WRK2_RPS',''), 'threads': os.environ.get('WRK2_THREADS',''), 'duration': os.environ.get('WRK2_DURATION','')},
             'error_log': error_log,
             'producer_run_id': os.environ.get('PRODUCER_RUN_ID',''),
@@ -404,6 +418,7 @@ jobs:
             /tmp/crivo2/status.json
             /tmp/crivo2/patch.diff
             /tmp/crivo2/gates.txt
+            /tmp/crivo2/frontend_score.json
             /tmp/crivo2/binary_sizes.json
             /tmp/crivo2/baseline-perf/
             /tmp/crivo2/patched-perf/
