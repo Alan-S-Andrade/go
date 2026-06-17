@@ -292,6 +292,46 @@ jobs:
           docker compose -f /tmp/crivo2-compose-infra.yml down 2>&1 | tail -3 || true
           echo "✅ Benchmarking complete."
 
+      # Compiler-sensitive frontend Kubernetes benchmarks. scheduler_perf and
+      # apiserver are integration-test binaries built WITH the compiler under test
+      # (GOTOOLCHAIN=local), so — unlike the live-cluster kube-burner /
+      # clusterloader2 workloads, which profile a prebuilt kind apiserver — they
+      # genuinely isolate a baseline-vs-patched compiler difference. Each is
+      # profiled with the SAME perf events as HotelReservation so the identical
+      # frontend_tiered_score scoring applies. Non-fatal: any failure here just
+      # drops that workload from the aggregate (HR-only fallback preserves the old
+      # behavior), so it never blocks the pipeline.
+      - name: Profile frontend benchmarks (baseline + patched)
+        id: frontend_bench
+        if: steps.build_compilers.outputs.patched_build == 'ok'
+        continue-on-error: true
+        env:
+          PERF_EVENTS: "cycles,instructions,L1-icache-load-misses,iTLB-load-misses,L1-dcache-loads,L1-dcache-load-misses,LLC-load-misses,branch-load-misses,branch-misses,r2424,baclears.any"
+          PERF_TMA: "tma_backend_bound,tma_bad_speculation,tma_frontend_bound,tma_retiring"
+        run: |
+          set -uo pipefail
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          FE="$GITHUB_WORKSPACE/.github/crivo/benchmarks/frontend"
+          export REPORT_ROOT=/tmp/crivo2/frontend
+          mkdir -p "$REPORT_ROOT"
+
+          echo "=== Provisioning frontend benchmarks (etcd + kubernetes source) ==="
+          if ! bash "$FE/provision_pipeline.sh"; then
+            echo "⚠ frontend benchmark provisioning failed — skipping (HR-only aggregate)."
+            exit 0
+          fi
+
+          echo "=== Profiling frontend benchmarks: BASELINE compiler ==="
+          VARIANT=baseline GO=/tmp/go2-baseline/bin/go GOROOT=/tmp/go2-baseline \
+            bash "$FE/profile_variant.sh" || echo "⚠ baseline frontend profiling had failures"
+
+          echo "=== Profiling frontend benchmarks: PATCHED compiler ==="
+          VARIANT=patched GO="$GITHUB_WORKSPACE/bin/go" GOROOT="$GITHUB_WORKSPACE" \
+            bash "$FE/profile_variant.sh" || echo "⚠ patched frontend profiling had failures"
+
+          echo "=== frontend perf outputs ==="
+          find "$REPORT_ROOT" -name perf_stat.txt -printf '  %p\n' 2>/dev/null || true
+
       - name: Generate perf report
         if: steps.apply.outputs.have_patch == 'true'
         env:
@@ -316,13 +356,63 @@ jobs:
           REPORT=/tmp/crivo2-report/report.md
           python3 "$GITHUB_WORKSPACE/.github/crivo/scripts/hotelreservation_perf_report.py" /tmp/crivo2-report --output "$REPORT" 2>/dev/null || true
 
-          # Frontend tiered verdict score (T0 IPC >> T1 i-front MPKI > T2 secondary).
-          # Authoritative basis for the orchestrator's ACCEPT/REJECT on frontend apps.
-          FSCORE_MD=/tmp/crivo2/frontend_score.md
-          python3 "$GITHUB_WORKSPACE/.github/crivo/scripts/frontend_tiered_score.py" \
+          # ── Per-workload frontend tiered scores + aggregate verdict ──────────
+          # Each workload (HotelReservation + the compiler-sensitive Kubernetes
+          # benchmarks scheduler_perf and apiserver) is scored baseline-vs-patched
+          # by frontend_tiered_score (T0 IPC >> T1 i-front MPKI > T2 secondary),
+          # then merged by aggregate_frontend_scores into ONE frontend_score.json
+          # with the same schema, so the downstream expectation gate + orchestrator
+          # judge the optimization across ALL workloads. Missing workloads are
+          # skipped: with HR alone the aggregate equals the old HR-only score.
+          SCRIPTS="$GITHUB_WORKSPACE/.github/crivo/scripts"
+          mkdir -p /tmp/crivo2/scores
+          AGG_ARGS=()
+          # NOTE: frontend_tiered_score.py exits 2 on a REJECT verdict but still
+          # writes its --json. Gate on the output FILE, never the exit code, or a
+          # regressing workload would be silently dropped from the aggregate.
+
+          echo "=== Scoring HotelReservation ==="
+          python3 "$SCRIPTS/frontend_tiered_score.py" \
             --report-dir /tmp/crivo2-report --spec "$SPEC_FILE" \
-            --json /tmp/crivo2/frontend_score.json --output "$FSCORE_MD" > /dev/null 2>&1 || true
-          echo "=== frontend_score.json ==="; cat /tmp/crivo2/frontend_score.json 2>/dev/null || echo "(none)"
+            --json /tmp/crivo2/scores/hotelreservation.json > /dev/null 2>&1 || true
+          if [ -s /tmp/crivo2/scores/hotelreservation.json ]; then
+            AGG_ARGS+=(--score "hotelreservation=/tmp/crivo2/scores/hotelreservation.json")
+          else
+            echo "⚠ HotelReservation score unavailable."
+          fi
+
+          for bench in scheduler_perf apiserver; do
+            BDIR="/tmp/crivo2/frontend/$bench"
+            if [ -f "$BDIR/baseline/perf_stat.txt" ] && [ -f "$BDIR/patched/perf_stat.txt" ]; then
+              echo "=== Scoring $bench ==="
+              python3 "$SCRIPTS/frontend_tiered_score.py" \
+                --report-dir "$BDIR" --spec "$SPEC_FILE" \
+                --json "/tmp/crivo2/scores/$bench.json" > /dev/null 2>&1 || true
+              if [ -s "/tmp/crivo2/scores/$bench.json" ]; then
+                AGG_ARGS+=(--score "$bench=/tmp/crivo2/scores/$bench.json")
+              else
+                echo "⚠ $bench score unavailable (parse failure)."
+              fi
+            else
+              echo "⚠ $bench perf output missing — excluded from the aggregate."
+            fi
+          done
+
+          FSCORE_MD=/tmp/crivo2/frontend_score.md
+          # Aggregate verdict — authoritative basis for the orchestrator's
+          # ACCEPT/REJECT on frontend apps. frontend_score.json keeps the same
+          # schema the expectation gate already consumes.
+          if [ "${#AGG_ARGS[@]}" -gt 0 ]; then
+            python3 "$SCRIPTS/aggregate_frontend_scores.py" "${AGG_ARGS[@]}" \
+              --spec "$SPEC_FILE" \
+              --json /tmp/crivo2/frontend_score.json \
+              --benchmarks-json /tmp/crivo2/benchmarks.json \
+              --output "$FSCORE_MD" > /dev/null 2>&1 || true
+          else
+            echo "⚠ No workload scores available — no aggregate frontend_score.json."
+          fi
+          echo "=== frontend_score.json (aggregate) ==="; cat /tmp/crivo2/frontend_score.json 2>/dev/null || echo "(none)"
+          echo "=== benchmarks.json ==="; cat /tmp/crivo2/benchmarks.json 2>/dev/null || echo "(none)"
 
           # Spec-declared expected-gains gate. Verifies ONLY the gains the spec
           # declares (expected_gains) against the measured frontend score. Emits
@@ -404,6 +494,10 @@ jobs:
               expectation = json.load(open('/tmp/crivo2/expectation.json'))
           except Exception:
               expectation = None
+          try:
+              benchmarks = json.load(open('/tmp/crivo2/benchmarks.json'))
+          except Exception:
+              benchmarks = None
           status = {
             'ok': ok,
             'failed_phase': failed_phase,
@@ -418,6 +512,7 @@ jobs:
             'patch_lines': i('PATCH_LINES', '0'),
             'gates': gates,
             'frontend_score': frontend_score,
+            'benchmarks': benchmarks,
             'expectation': expectation,
             'wrk2': {'rps': os.environ.get('WRK2_RPS',''), 'threads': os.environ.get('WRK2_THREADS',''), 'duration': os.environ.get('WRK2_DURATION','')},
             'error_log': error_log,
@@ -439,6 +534,10 @@ jobs:
             /tmp/crivo2/patch.diff
             /tmp/crivo2/gates.txt
             /tmp/crivo2/frontend_score.json
+            /tmp/crivo2/frontend_score.md
+            /tmp/crivo2/benchmarks.json
+            /tmp/crivo2/scores/
+            /tmp/crivo2/frontend/
             /tmp/crivo2/expectation.json
             /tmp/crivo2/binary_sizes.json
             /tmp/crivo2/baseline-perf/

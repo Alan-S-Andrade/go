@@ -84,3 +84,37 @@ components sum to ~100% (small residual is independent-pass rounding).
   the command-mode benchmarks, and reads ~0 when attached to a single PID.
 - `run_all.sh` tears the `kind` cluster down at the end; set `KEEP_CLUSTER=1`
   to keep it.
+
+## Use in the crivo2 compiler-optimization pipeline
+
+The `crivo2-benchmark.yml` workflow tests the patched Go compiler across multiple
+workloads and folds them into one verdict. Of the four benchmarks above, only the
+two that are **built with the compiler under test** isolate a baseline-vs-patched
+compiler difference:
+
+| Benchmark | In pipeline verdict? | Why |
+|---|---|---|
+| **scheduler_perf** | ✅ yes | test binary built with `GOTOOLCHAIN=local` (the fork) |
+| **apiserver** | ✅ yes | test binary built with `GOTOOLCHAIN=local` (the fork) |
+| kube-burner | ❌ no | profiles the live kind `kube-apiserver` (prebuilt, not our compiler) |
+| clusterloader2 | ❌ no | profiles the live kind `kube-apiserver` (prebuilt, not our compiler) |
+
+The pipeline-only helpers keep this separate from the TMA-characterization flow
+above:
+
+```
+provision_pipeline.sh   ensure etcd + a kubernetes source checkout (idempotent)
+profile_variant.sh      build sched_perf/apiserver with ONE compiler variant and
+                        perf-profile each (same events as HotelReservation) ->
+                        $REPORT_ROOT/<bench>/<variant>/perf_stat.txt
+```
+
+The workflow runs `profile_variant.sh` once for `baseline` and once for `patched`,
+scores each workload with `../../scripts/frontend_tiered_score.py`, then merges
+HotelReservation + scheduler_perf + apiserver with
+`../../scripts/aggregate_frontend_scores.py` into a single aggregate
+`frontend_score.json` (same schema the expectation gate + orchestrator already
+consume). The aggregate is forced to **REJECT** if any single workload regresses.
+Frontend-benchmark failures are non-fatal: the aggregate degrades to whatever
+workloads succeeded (HotelReservation-only in the worst case).
+

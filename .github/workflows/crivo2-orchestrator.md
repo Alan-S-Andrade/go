@@ -103,7 +103,12 @@ post-steps:
 You are the orchestrator of a multi-agent Go-compiler optimization pipeline. A
 **producer agent** implemented an SSA optimization from a spec; a deterministic
 **benchmark** then applied the patch on a real-PMU machine, built baseline + patched
-compilers, ran validation gates, and measured HotelReservation perf under load.
+compilers, ran validation gates, and measured perf under load across several
+frontend-bound workloads: **HotelReservation** (DeathStarBench, under wrk2 load)
+plus the compiler-sensitive Kubernetes benchmarks **scheduler_perf** and
+**apiserver** (integration-test binaries rebuilt with the compiler under test). The
+live-cluster kube-burner / clusterloader2 workloads are intentionally excluded — they
+profile a prebuilt kind apiserver, not the compiler under test.
 
 Your job: read the benchmark outcome and **decide the single next action**. You do
 **not** execute it — you write a `decision.json` file that a separate deterministic
@@ -136,10 +141,18 @@ Key fields in `status.json`:
   and a per-metric `checks` list. `NONE` means the spec declared no expected gains —
   only then do you fall back to `frontend_score`.
 - `frontend_score` — the tiered frontend verdict (**fallback only**, used when
-  `expectation.verdict == "NONE"`). Fields: `verdict` (`ACCEPT`/`NEUTRAL`/`REJECT`),
-  `weighted_score` (positive = patched faster), `ipc_improvement_pct` (T0, the
-  dominant signal), plus per-tier/per-metric detail. Work-normalized and noise-banded,
-  so it does **not** flag run-to-run jitter as a regression.
+  `expectation.verdict == "NONE"`). This is now an **aggregate across all measured
+  workloads** (HotelReservation + scheduler_perf + apiserver), each scored
+  baseline-vs-patched and combined with equal weight per workload. Fields: `verdict`
+  (`ACCEPT`/`NEUTRAL`/`REJECT`), `weighted_score` (positive = patched faster),
+  `ipc_improvement_pct` (T0, the dominant signal), per-tier/per-metric detail, plus
+  `workloads` and `per_benchmark` (each workload's individual verdict/IPC). The
+  aggregate is forced to `REJECT` if **any single workload** regressed (so a
+  per-workload IPC regression is never masked by the mean). Work-normalized and
+  noise-banded, so it does **not** flag run-to-run jitter as a regression.
+- `benchmarks` — convenience list mirroring `frontend_score.per_benchmark`: one
+  entry per measured workload with its `name`, `verdict`, `ipc_improvement_pct`, and
+  `weighted_score`. Quote the per-workload verdicts in your `issue_body`.
 
 ## Step 2: Decide
 
