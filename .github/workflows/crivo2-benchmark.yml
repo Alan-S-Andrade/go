@@ -324,6 +324,18 @@ jobs:
             --json /tmp/crivo2/frontend_score.json --output "$FSCORE_MD" > /dev/null 2>&1 || true
           echo "=== frontend_score.json ==="; cat /tmp/crivo2/frontend_score.json 2>/dev/null || echo "(none)"
 
+          # Spec-declared expected-gains gate. Verifies ONLY the gains the spec
+          # declares (expected_gains) against the measured frontend score. Emits
+          # expectation.json (verdict ACCEPT | REJECT | NONE) which the orchestrator
+          # treats as authoritative; NONE means the spec declared nothing, so the
+          # orchestrator falls back to the overall frontend_score verdict.
+          EXP_MD=/tmp/crivo2/expectation.md
+          SPEC_PATH="$GITHUB_WORKSPACE/.github/crivo/specs/$SPEC_FILE"
+          python3 "$GITHUB_WORKSPACE/.github/crivo/scripts/expectation_check.py" \
+            --spec "$SPEC_PATH" --score /tmp/crivo2/frontend_score.json \
+            --json /tmp/crivo2/expectation.json --output "$EXP_MD" > /dev/null 2>&1 || true
+          echo "=== expectation.json ==="; cat /tmp/crivo2/expectation.json 2>/dev/null || echo "(none)"
+
           BODY=/tmp/crivo2-report/issue_body.md
           {
             echo "# 🏨 Crivo2 HotelReservation Performance Report"
@@ -336,6 +348,7 @@ jobs:
             echo "- **Patched compiler build**: ${BUILD_STATUS:-unknown}"
             echo
             if [ -f "$FSCORE_MD" ]; then cat "$FSCORE_MD"; echo; fi
+            if [ -f "$EXP_MD" ]; then cat "$EXP_MD"; echo; fi
             echo "## Validation Gates"
             echo '```'; cat /tmp/crivo2/gates.txt 2>/dev/null || echo "(no gate results — patched build failed)"; echo '```'
             echo "## perf stat — baseline"
@@ -358,6 +371,7 @@ jobs:
           ATTEMPT: ${{ env.ATTEMPT }}
           MAX_RETRIES: ${{ env.MAX_RETRIES }}
           SPEC_FILE: ${{ env.SPEC_FILE }}
+          HEAD_SHA: ${{ env.HEAD_SHA }}
           WRK2_RPS: ${{ env.WRK2_RPS }}
           WRK2_THREADS: ${{ env.WRK2_THREADS }}
           WRK2_DURATION: ${{ env.WRK2_DURATION }}
@@ -386,12 +400,17 @@ jobs:
               frontend_score = json.load(open('/tmp/crivo2/frontend_score.json'))
           except Exception:
               frontend_score = None
+          try:
+              expectation = json.load(open('/tmp/crivo2/expectation.json'))
+          except Exception:
+              expectation = None
           status = {
             'ok': ok,
             'failed_phase': failed_phase,
             'attempt': i('ATTEMPT', '1'),
             'max_retries': i('MAX_RETRIES', '5'),
             'spec_file': os.environ.get('SPEC_FILE','unknown'),
+            'head_sha': os.environ.get('HEAD_SHA',''),
             'actor': os.environ.get('ACTOR',''),
             'have_patch': have_patch,
             'have_perf': have_perf,
@@ -399,6 +418,7 @@ jobs:
             'patch_lines': i('PATCH_LINES', '0'),
             'gates': gates,
             'frontend_score': frontend_score,
+            'expectation': expectation,
             'wrk2': {'rps': os.environ.get('WRK2_RPS',''), 'threads': os.environ.get('WRK2_THREADS',''), 'duration': os.environ.get('WRK2_DURATION','')},
             'error_log': error_log,
             'producer_run_id': os.environ.get('PRODUCER_RUN_ID',''),
@@ -419,6 +439,7 @@ jobs:
             /tmp/crivo2/patch.diff
             /tmp/crivo2/gates.txt
             /tmp/crivo2/frontend_score.json
+            /tmp/crivo2/expectation.json
             /tmp/crivo2/binary_sizes.json
             /tmp/crivo2/baseline-perf/
             /tmp/crivo2/patched-perf/

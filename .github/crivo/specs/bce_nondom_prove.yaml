@@ -27,6 +27,19 @@ patch:
   max_files_changed: 3
   max_lines_changed: 300
 
+# Declared expected gains (top-level). The deterministic expectation_check gate
+# verifies ONLY these against the measured frontend tiered score (per-instruction
+# MPKI, work-normalized + noise-banded). mode=all → every declared gain must be met
+# for the orchestrator to ACCEPT (and open a PR); mode=any → at least one. Each
+# min_pct is the minimum sign-normalized improvement (+ = patched better) required
+# for the named metric. A spec without expected_gains yields verdict NONE (the
+# orchestrator then falls back to the overall frontend_score verdict).
+expected_gains:
+  mode: all
+  metrics:
+    - metric: Branch MPKI
+      min_pct: 0.5
+
 allowed_files:
   - src/cmd/compile/internal/ssa/**
 
