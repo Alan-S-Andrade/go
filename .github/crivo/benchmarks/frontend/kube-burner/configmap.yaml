@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kb-cm-{{.Replica}}-{{.Iteration}}
+  labels: {app: kbload}
+data:
+  k1: "{{.Replica}}"
+  k2: "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod"

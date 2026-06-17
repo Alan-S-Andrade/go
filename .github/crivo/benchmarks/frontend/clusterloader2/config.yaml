@@ -1,0 +1,25 @@
+# Creates and deletes ConfigMaps across many namespaces to load kube-apiserver.
+name: api-load
+namespace:
+  number: 20
+tuningSets:
+- name: Load250
+  qpsLoad:
+    qps: 250
+steps:
+- name: Create configmaps
+  phases:
+  - namespaceRange: {min: 1, max: 20}
+    replicasPerNamespace: 2000
+    tuningSet: Load250
+    objectBundle:
+    - basename: cm
+      objectTemplatePath: cm.yaml
+- name: Delete configmaps
+  phases:
+  - namespaceRange: {min: 1, max: 20}
+    replicasPerNamespace: 0
+    tuningSet: Load250
+    objectBundle:
+    - basename: cm
+      objectTemplatePath: cm.yaml

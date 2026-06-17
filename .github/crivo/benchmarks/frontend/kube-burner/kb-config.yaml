@@ -1,0 +1,22 @@
+# Churns ConfigMaps to drive sustained kube-apiserver request load.
+global:
+  gc: true
+  measurements: []
+jobs:
+- name: api-load
+  jobType: create
+  jobIterations: 50
+  qps: 400
+  burst: 400
+  namespacedIterations: true
+  namespace: kb-load
+  waitWhenFinished: false
+  podWait: false
+  cleanup: true
+  churn: true
+  churnDuration: 220s
+  churnPercent: 20
+  churnDelay: 2s
+  objects:
+  - objectTemplate: configmap.yaml
+    replicas: 40

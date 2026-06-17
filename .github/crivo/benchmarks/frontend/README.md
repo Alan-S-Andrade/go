@@ -1,0 +1,86 @@
+# Frontend-bound Kubernetes benchmarks
+
+A deployment for measuring the **Top-Down Microarchitecture Analysis (TMA
+Level-1)** breakdown of four open-source, frontend-bound Kubernetes Go
+workloads. These large-code-footprint control-plane programs stress the CPU
+*frontend* (instruction fetch/decode: L1i, iTLB, BTB) far more than the Go
+microbenchmarks, making them the realistic targets for the crivo2
+frontend-tiered verdict score (`.github/crivo/scripts/frontend_tiered_score.py`).
+
+Measured on a **Xeon Gold 6140 (Skylake-SP), perf 6.8.12**, binaries built
+with the crivo `go1.27-devel` fork.
+
+## The four benchmarks
+
+| Benchmark | Driver | What is profiled | Workload |
+|---|---|---|---|
+| **scheduler_perf** | `go test -bench` | in-process kube-apiserver + scheduler | `BenchmarkPerfScheduling/SchedulingBasic/5000Nodes` (schedule 1000 pods over 5000 nodes) |
+| **apiserver** | `go test -bench` | in-process kube-apiserver | `BenchmarkFieldValidation/Post/post-strict-validation` (POST + strict field validation) |
+| **kube-burner** | [kube-burner](https://github.com/kube-burner/kube-burner) | live `kube-apiserver` PID | ConfigMap churn against a `kind` cluster |
+| **clusterloader2** | [perf-tests/clusterloader2](https://github.com/kubernetes/perf-tests) | live `kube-apiserver` PID | ConfigMap create/delete load against a `kind` cluster |
+
+The first two run as self-contained integration-test binaries (in-process
+apiserver, external etcd). The last two drive a real `kind` cluster and `perf`
+attaches to the host PID of `kube-apiserver` during the load.
+
+## Results (TMA Level-1)
+
+![TMA breakdown](results/tma_breakdown.png)
+
+| Metric | scheduler_perf | apiserver | kube-burner | clusterloader2 |
+|---|---|---|---|---|
+| IPC | 0.79 | 1.27 | 0.98 | 1.02 |
+| **Frontend Bound %** | **37.1** | **27.1** | **39.8** | **43.0** |
+| Backend Bound % | 24.7 | 29.5 | 27.8 | 21.0 |
+| Retiring % | 25.1 | 33.6 | 25.3 | 27.0 |
+| Bad Speculation % | 10.3 | 8.7 | 10.2 | 10.0 |
+| L1 I-cache MPKI | 29.1 | 15.4 | 47.4 | 44.1 |
+| BTB MPKI | 21.0 | 7.0 | 18.5 | 18.1 |
+| Branch-pred MPKI | 5.6 | 2.9 | 6.5 | 5.9 |
+
+All four are frontend-bound (27–43% of pipeline slots). The live apiserver under
+request load (kube-burner / clusterloader2) is the most frontend-bound, with the
+highest L1i MPKI. Full numbers in [`results/metrics.csv`](results/metrics.csv).
+
+## Layout
+
+```
+build.sh            provision: kubectl, kind, kube-burner, clusterloader2,
+                    and the scheduler_perf / apiserver test binaries
+run_all.sh          run + perf-profile all four, then render the chart
+measure_tma.sh      per-workload perf harness (cmd-mode and pid-mode)
+parse_tma.py        perf CSV -> single TMA + MPKI JSON row
+make_chart.py       stacked TMA bar chart + metrics.csv
+kube-burner/        ConfigMap churn config + template
+clusterloader2/     ConfigMap load config + template
+results/            measured JSON, metrics.csv, tma_breakdown.png
+```
+
+## Usage
+
+```bash
+cd .github/crivo/benchmarks/frontend
+
+# 1. provision tools + build test binaries with the go fork
+GO=/path/to/go-fork/bin/go ./build.sh
+
+# 2. run + profile all four (needs passwordless `sudo perf` and an etcd binary)
+ETCD_DIR=/path/to/etcd/bin ./run_all.sh
+# -> results/tma_breakdown.png, results/metrics.csv, results/<app>.json
+```
+
+### Why each TMA component is measured in its own perf pass
+
+On Skylake the four TMA L1 metric groups together need more events than the 8
+available general-purpose counters, so measuring them at once forces
+multiplexing that zeroes some components (Retiring / Bad-Speculation read 0%).
+`measure_tma.sh` therefore runs `tma_frontend_bound`, `tma_backend_bound`,
+`tma_bad_speculation` and `tma_retiring` in **separate** passes; the four
+components sum to ~100% (small residual is independent-pass rounding).
+
+### Notes
+
+- Memory-bandwidth (uncore IMC CAS) is socket-wide; it is only meaningful for
+  the command-mode benchmarks, and reads ~0 when attached to a single PID.
+- `run_all.sh` tears the `kind` cluster down at the end; set `KEEP_CLUSTER=1`
+  to keep it.

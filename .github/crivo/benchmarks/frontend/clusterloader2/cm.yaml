@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{.Name}}
+data:
+  key1: "{{.Name}}"
+  key2: "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor"
