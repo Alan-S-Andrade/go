@@ -27,18 +27,36 @@ patch:
   max_files_changed: 3
   max_lines_changed: 300
 
-# Declared expected gains (top-level). The deterministic expectation_check gate
-# verifies ONLY these against the measured frontend tiered score (per-instruction
-# MPKI, work-normalized + noise-banded). mode=all → every declared gain must be met
-# for the orchestrator to ACCEPT (and open a PR); mode=any → at least one. Each
-# min_pct is the minimum sign-normalized improvement (+ = patched better) required
-# for the named metric. A spec without expected_gains yields verdict NONE (the
-# orchestrator then falls back to the overall frontend_score verdict).
+# Declared expected gains (top-level) — the "reduce L1i MPKI" directive. This is
+# the AUTHORITATIVE accept/reject signal for this spec: the deterministic
+# expectation_check gate verifies ONLY this declared gain against the measured
+# frontend tiered scores (per-instruction MPKI, work-normalized + noise-banded)
+# produced by crivo2-benchmark.yml, and the orchestrator treats its verdict as
+# final (it only falls back to the overall frontend_score when a spec declares no
+# expected_gains -> verdict NONE).
+#
+# directive: reduce L1i MPKI ACROSS THE BOARD. scope=all_benchmarks means the
+# reduction must hold on EVERY benchmark we measure (HotelReservation +
+# scheduler_perf + apiserver + etcd), not merely on the geometric-mean aggregate.
+# The engine accepts only when each workload individually lowers L1i MPKI by at
+# least min_pct; if any single benchmark fails to reduce it, REJECT.
+#
+# mode=all → every declared metric must be met for ACCEPT (and to open a PR).
+# Each min_pct is the minimum sign-normalized improvement (+ = patched better)
+# required for the named metric, on every benchmark.
+#
+# Decision metric: "L1i MPKI" == L1 instruction-cache load misses per 1000
+# instructions (perf counter L1-icache-load-misses, work-normalized). Eliminating
+# bounds checks shrinks the emitted machine code (fewer compare/branch/panic-call
+# sequences), shrinking the hot instruction footprint, so a real reduction in L1i
+# MPKI (baseline compiler vs patched compiler) on every workload is the success
+# criterion the decider gates on.
 expected_gains:
   mode: all
+  scope: all_benchmarks            # the gain must hold on EVERY measured benchmark
   metrics:
-    - metric: Branch MPKI
-      min_pct: 0.5
+    - metric: L1i MPKI               # L1-icache-load-misses / instructions * 1000 (lower = better)
+      min_pct: 0.5                   # require >= +0.5% reduction vs baseline on EACH benchmark
 
 allowed_files:
   - src/cmd/compile/internal/ssa/**
@@ -90,7 +108,53 @@ validation:
     enabled: true
 
   benchmarks:
-    enabled: false
+    enabled: true
+    # End-to-end macro-benchmarks (NOT synthetic Go microbenchmarks).
+    # crivo2-benchmark.yml builds each workload TWICE — once with the clean
+    # baseline Go compiler and once with the patched compiler — then drives
+    # identical load against both while collecting perf PMU/TMA counters on the
+    # self-hosted crivo-pmu runner. frontend_tiered_score.py turns the two
+    # perf_stat.txt captures into per-metric improvement_pct (baseline vs
+    # patched) per workload; aggregate_frontend_scores.py merges them (geometric
+    # mean of per-metric ratios) and records each workload's improvement, and the
+    # expected_gains gate above (L1i MPKI, scope=all_benchmarks) decides
+    # ACCEPT/REJECT — accepting only if L1i MPKI falls on EVERY workload.
+    workloads:
+      - hotelreservation   # DeathStarBench, wrk2 load
+      - scheduler_perf     # kube-scheduler integration benchmark (built with the fork)
+      - apiserver          # kube-apiserver integration benchmark (built with the fork)
+      - etcd               # etcd server built from source, heavy benchmark put+range load
+    harness: .github/workflows/crivo2-benchmark.yml
+    compare: baseline-vs-patched
+    # Decision metric for this spec is L1 instruction-cache misses (L1i MPKI),
+    # required to improve on every benchmark above (scope=all_benchmarks).
+    decision_metric: L1i MPKI
+    wrk2:
+      rps: 1500000
+      threads: 80
+      connections: 100
+      duration: 60
+      dist: exp
+      script: mixed-workload_type_1.lua
+      url: http://127.0.0.1:5000
+    perf_events:
+      - L1-icache-load-misses  # L1 instruction-cache misses — primary decision metric
+      - iTLB-load-misses
+      - branch-misses
+      - branch-load-misses
+      - instructions
+      - cycles
+      - LLC-load-misses
+      - r2424                  # l2_rqsts.code_rd_miss (L2-i)
+      - baclears.any
+    perf_tma:
+      - tma_frontend_bound
+      - tma_bad_speculation
+      - tma_backend_bound
+      - tma_retiring
+    # Per-workload guardrails: reject if HotelReservation regresses.
+    max_runtime_regression_pct: 1.0
+    max_binary_size_regression_pct: 1.0
 
   style:
     enabled: true
@@ -123,3 +187,8 @@ acceptance:
     - RaceEvidence
     - OptimizationFiringEvidence
     - DifferentialEvidence
+    # HotelReservation baseline-vs-patched PMU comparison. The expected_gains gate
+    # (lower L1 instruction-cache MPKI) is the authoritative accept/reject signal
+    # the orchestrator reads from status.json; BenchmarkEvidence requires that the
+    # HotelReservation comparison actually ran and produced a frontend score.
+    - BenchmarkEvidence

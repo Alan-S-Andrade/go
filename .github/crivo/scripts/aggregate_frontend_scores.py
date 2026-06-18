@@ -103,6 +103,9 @@ def aggregate(named_scores: list[tuple[str, dict]], spec: str,
 
     # Per-workload oriented ratios keyed by metric (>1 == patched better).
     per_metric: dict[str, list[float]] = {}
+    # Per-metric, per-benchmark improvement_pct (so the judge can require a gain
+    # "across the board" — i.e. on every workload, not just the geomean average).
+    per_metric_bench: dict[str, list[tuple[str, float]]] = {}
     per_bench: list[dict] = []
     any_reject = False
     reject_names: list[str] = []
@@ -110,6 +113,8 @@ def aggregate(named_scores: list[tuple[str, dict]], spec: str,
         ratios = _metric_ratios(score)
         for metric, val in ratios.items():
             per_metric.setdefault(metric, []).append(val)
+            imp_bench = max(-clamp, min(clamp, (val - 1.0) * 100.0))
+            per_metric_bench.setdefault(metric, []).append((name, round(imp_bench, 4)))
         verdict = score.get("verdict", "NEUTRAL")
         if verdict == "REJECT":
             any_reject = True
@@ -139,6 +144,7 @@ def aggregate(named_scores: list[tuple[str, dict]], spec: str,
                 "improvement_pct": round(imp, 4),
                 "geomean_ratio": round(geomean, 6),
                 "n_workloads": len(vals),
+                "workloads": {bn: bi for bn, bi in per_metric_bench.get(metric, [])},
             })
 
     tier_scores: dict[str, float] = {}
