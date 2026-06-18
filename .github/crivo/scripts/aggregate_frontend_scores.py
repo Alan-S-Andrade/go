@@ -14,9 +14,13 @@ just now judge the optimization across all workloads instead of one.
 
 Aggregation rules
 -----------------
-* Each workload contributes EQUALLY (we average sign-normalized
-  ``improvement_pct`` per metric across workloads — never raw counters, which
-  would let a high-instruction workload dominate).
+* Each workload contributes EQUALLY via the **geometric mean** of its per-metric
+  oriented ratios (``patched/baseline`` for higher-is-better metrics like IPC,
+  ``baseline/patched`` for the lower-is-better MPKI metrics — so a ratio ``>1``
+  always means "patched is better"). The geomean of the per-workload ratios is
+  converted back to an ``improvement_pct = (geomean - 1) * 100``. Ratios (never
+  raw counters) are used so a high-instruction workload cannot dominate, and the
+  geometric mean keeps the aggregate scale-invariant across workloads.
 * Tier sub-scores, tier weights, the weighted headline score, and the verdict are
   recomputed with the SAME tier weights and decision policy as
   ``frontend_tiered_score`` (IPC/T0 authoritative).
@@ -45,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 from statistics import mean
@@ -63,32 +68,47 @@ def _load(path: str) -> dict | None:
         return None
 
 
-def _metric_improvements(score: dict) -> dict[str, float]:
-    """metric name -> improvement_pct from a frontend_tiered_score JSON."""
+def _metric_ratios(score: dict) -> dict[str, float]:
+    """metric name -> oriented patched/baseline ratio (>1 == patched better).
+
+    Computed from the raw ``baseline``/``patched`` per-metric means that
+    ``frontend_tiered_score`` records, so the aggregate can take a geometric mean
+    of ratios across workloads. Metrics with a missing or non-positive baseline or
+    patched value are skipped (a geometric mean is undefined for <= 0).
+    """
     out: dict[str, float] = {}
     for m in score.get("metrics", []) or []:
         name = m.get("metric")
-        if name is None or "improvement_pct" not in m:
+        if name is None:
             continue
         try:
-            out[name] = float(m["improvement_pct"])
-        except (TypeError, ValueError):
+            base = float(m["baseline"])
+            patched = float(m["patched"])
+        except (KeyError, TypeError, ValueError):
             continue
+        if base <= 0 or patched <= 0:
+            continue
+        higher_better = name in fts.HIGHER_IS_BETTER
+        ratio = (patched / base) if higher_better else (base / patched)
+        if ratio <= 0 or not math.isfinite(ratio):
+            continue
+        out[name] = ratio
     return out
 
 
 def aggregate(named_scores: list[tuple[str, dict]], spec: str,
               cfg: dict | None = None) -> tuple[dict, list[dict]]:
     cfg = {**fts.DEFAULTS, **(cfg or {})}
+    clamp = float(cfg["clamp_pct"])
 
-    # Per-workload improvements keyed by metric.
+    # Per-workload oriented ratios keyed by metric (>1 == patched better).
     per_metric: dict[str, list[float]] = {}
     per_bench: list[dict] = []
     any_reject = False
     reject_names: list[str] = []
     for name, score in named_scores:
-        imps = _metric_improvements(score)
-        for metric, val in imps.items():
+        ratios = _metric_ratios(score)
+        for metric, val in ratios.items():
             per_metric.setdefault(metric, []).append(val)
         verdict = score.get("verdict", "NEUTRAL")
         if verdict == "REJECT":
@@ -102,18 +122,22 @@ def aggregate(named_scores: list[tuple[str, dict]], spec: str,
             "reason": score.get("reason", ""),
         })
 
-    # Build aggregate metric results (equal weight per workload).
+    # Build aggregate metric results: geometric mean of the per-workload ratios,
+    # converted back to a clamped improvement_pct (equal weight per workload).
     results: list[dict] = []
     for tier, spec_t in fts.TIERS.items():
         for metric in spec_t["metrics"]:
             vals = per_metric.get(metric)
             if not vals:
                 continue
-            imp = mean(vals)
+            geomean = math.exp(mean(math.log(v) for v in vals))
+            imp = (geomean - 1.0) * 100.0
+            imp = max(-clamp, min(clamp, imp))
             results.append({
                 "metric": metric, "tier": tier,
                 "unit": ("IPC" if metric == "IPC" else "MPKI"),
                 "improvement_pct": round(imp, 4),
+                "geomean_ratio": round(geomean, 6),
                 "n_workloads": len(vals),
             })
 
@@ -143,6 +167,7 @@ def aggregate(named_scores: list[tuple[str, dict]], spec: str,
 
     payload = {
         "spec": spec,
+        "aggregation": "geomean",
         "weighted_score": round(weighted, 4),
         "verdict": verdict,
         "reason": reason,
@@ -158,8 +183,7 @@ def aggregate(named_scores: list[tuple[str, dict]], spec: str,
 
 
 def render_markdown(payload: dict) -> str:
-    emoji = {"ACCEPT": "✅", "NEUTRAL": "➖", "REJECT": "❌"}.get(payload["verdict"], "")
-    L = [f"## 🎯 Aggregate Frontend Score — verdict: {emoji} **{payload['verdict']}**", ""]
+    L = [f"## Aggregate Frontend Score — verdict: **{payload['verdict']}**", ""]
     L.append(f"- **Spec**: `{payload['spec']}`")
     L.append(f"- **Workloads** ({payload['n_workloads']}): "
              f"{', '.join(payload['workloads']) or '(none)'}")
@@ -178,12 +202,12 @@ def render_markdown(payload: dict) -> str:
         ws_s = f"{ws:+.3f}" if isinstance(ws, (int, float)) else "n/a"
         L.append(f"| {b['name']} | {b.get('verdict', 'n/a')} | {ipc_s} | {ws_s} |")
     L.append("")
-    L.append("### Aggregate per-metric (equal weight per workload)")
-    L.append("| Tier | Metric | Improvement | # workloads |")
-    L.append("|------|--------|------------:|------------:|")
+    L.append("### Aggregate per-metric (geometric mean of per-workload ratios)")
+    L.append("| Tier | Metric | Geomean ratio | Improvement | # workloads |")
+    L.append("|------|--------|------------:|------------:|------------:|")
     for r in payload.get("metrics", []):
-        L.append(f"| {r['tier']} | {r['metric']} | {r['improvement_pct']:+.2f}% | "
-                 f"{r['n_workloads']} |")
+        L.append(f"| {r['tier']} | {r['metric']} | {r.get('geomean_ratio', float('nan')):.4f} | "
+                 f"{r['improvement_pct']:+.2f}% | {r['n_workloads']} |")
     return "\n".join(L) + "\n"
 
 
@@ -200,12 +224,12 @@ def main(argv: list[str] | None = None) -> int:
     named_scores: list[tuple[str, dict]] = []
     for item in args.score:
         if "=" not in item:
-            print(f"⚠ ignoring --score '{item}' (expected NAME=PATH)", file=sys.stderr)
+            print(f"WARNING: ignoring --score '{item}' (expected NAME=PATH)", file=sys.stderr)
             continue
         name, path = item.split("=", 1)
         score = _load(path)
         if score is None:
-            print(f"⚠ skipping '{name}': no readable score at {path}", file=sys.stderr)
+            print(f"WARNING: skipping '{name}': no readable score at {path}", file=sys.stderr)
             continue
         named_scores.append((name, score))
 

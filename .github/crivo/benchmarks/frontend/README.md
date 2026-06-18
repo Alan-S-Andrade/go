@@ -88,14 +88,14 @@ components sum to ~100% (small residual is independent-pass rounding).
 ## Use in the crivo2 compiler-optimization pipeline
 
 The `crivo2-benchmark.yml` workflow tests the patched Go compiler across multiple
-workloads and folds them into one verdict. Of the four benchmarks above, only the
-two that are **built with the compiler under test** isolate a baseline-vs-patched
-compiler difference:
+workloads and folds them into one verdict. The workloads that are **built with the
+compiler under test** isolate a baseline-vs-patched compiler difference:
 
 | Benchmark | In pipeline verdict? | Why |
 |---|---|---|
 | **scheduler_perf** | ✅ yes | test binary built with `GOTOOLCHAIN=local` (the fork) |
 | **apiserver** | ✅ yes | test binary built with `GOTOOLCHAIN=local` (the fork) |
+| **etcd** | ✅ yes | server rebuilt from source with the fork, profiled under a heavy `benchmark` write+range load |
 | kube-burner | ❌ no | profiles the live kind `kube-apiserver` (prebuilt, not our compiler) |
 | clusterloader2 | ❌ no | profiles the live kind `kube-apiserver` (prebuilt, not our compiler) |
 
@@ -103,18 +103,28 @@ The pipeline-only helpers keep this separate from the TMA-characterization flow
 above:
 
 ```
-provision_pipeline.sh   ensure etcd + a kubernetes source checkout (idempotent)
-profile_variant.sh      build sched_perf/apiserver with ONE compiler variant and
-                        perf-profile each (same events as HotelReservation) ->
+provision_pipeline.sh   ensure etcd (prebuilt + source + benchmark tool) and a
+                        kubernetes source checkout (idempotent)
+profile_variant.sh      build sched_perf/apiserver/etcd with ONE compiler variant
+                        and perf-profile each (same events as HotelReservation) ->
                         $REPORT_ROOT/<bench>/<variant>/perf_stat.txt
 ```
 
+For etcd specifically, `profile_variant.sh` rebuilds the etcd **server** from source
+with the variant's compiler, launches it single-node, drives a high-concurrency
+`benchmark put` write phase followed by a `benchmark range` read phase, and attaches
+`perf stat` to the **server PID** for a fixed window (tunable via `ETCD_CONNS`,
+`ETCD_CLIENTS`, `ETCD_TOTAL`, `ETCD_VALSIZE`, `ETCD_WINDOW`).
+
 The workflow runs `profile_variant.sh` once for `baseline` and once for `patched`,
 scores each workload with `../../scripts/frontend_tiered_score.py`, then merges
-HotelReservation + scheduler_perf + apiserver with
+HotelReservation + scheduler_perf + apiserver + etcd with
 `../../scripts/aggregate_frontend_scores.py` into a single aggregate
 `frontend_score.json` (same schema the expectation gate + orchestrator already
-consume). The aggregate is forced to **REJECT** if any single workload regresses.
-Frontend-benchmark failures are non-fatal: the aggregate degrades to whatever
-workloads succeeded (HotelReservation-only in the worst case).
+consume). The aggregate is the **geometric mean of each metric's per-workload ratio**
+(`patched/baseline` oriented so higher = better), converted back to an
+`improvement_pct` and fed through the same IPC-led tiered scoring. The aggregate is
+forced to **REJECT** if any single workload regresses. Frontend-benchmark failures are
+non-fatal: the aggregate degrades to whatever workloads succeeded (HotelReservation-only
+in the worst case).
 

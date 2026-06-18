@@ -302,9 +302,8 @@ def _decide(score: float, ipc_imp: float, ipc_present: bool,
 # ── Reporting ────────────────────────────────────────────────────────────────
 
 def render_markdown(s: Score) -> str:
-    emoji = {"ACCEPT": "✅", "NEUTRAL": "➖", "REJECT": "❌"}.get(s.verdict, "")
     L = []
-    L.append(f"## 🎯 Frontend Tiered Score — verdict: {emoji} **{s.verdict}**")
+    L.append(f"## Frontend Tiered Score — verdict: **{s.verdict}**")
     L.append("")
     L.append(f"- **Spec**: `{s.spec}`")
     L.append(f"- **Weighted frontend score**: **{s.weighted_score:+.3f}** "
@@ -326,7 +325,7 @@ def render_markdown(s: Score) -> str:
     L.append("### Per-metric detail")
     L.append("| Tier | Metric | Baseline | Patched | Improvement | Noise band | Verdict |")
     L.append("|------|--------|---------:|--------:|------------:|-----------:|:-------:|")
-    arrow = {"better": "📈 better", "worse": "📉 worse", "noise": "— noise", "n/a": "n/a"}
+    arrow = {"better": "better", "worse": "worse", "noise": "noise", "n/a": "n/a"}
     for r in s.metrics:
         fb = f"{r['baseline']:.4f}" if r["unit"] == "IPC" else f"{r['baseline']:.3f}"
         fp = f"{r['patched']:.4f}" if r["unit"] == "IPC" else f"{r['patched']:.3f}"
@@ -335,7 +334,7 @@ def render_markdown(s: Score) -> str:
                  f"{arrow.get(r['direction'], r['direction'])} |")
     if s.missing_metrics:
         L.append("")
-        L.append(f"> ⚠ Missing counters (metric skipped): {', '.join(s.missing_metrics)}. "
+        L.append(f"> Missing counters (metric skipped): {', '.join(s.missing_metrics)}. "
                  f"Add the corresponding perf events to capture all tiers "
                  f"(e.g. `baclears.any` for BTB MPKI).")
     return "\n".join(L) + "\n"

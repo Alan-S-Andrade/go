@@ -79,7 +79,7 @@ jobs:
           echo "Patch size: $LINES lines"
 
           if [ ! -s /tmp/crivo2/patch.diff ]; then
-            echo "⚠ Empty patch — the producer made no source changes."
+            echo "Empty patch — the producer made no source changes."
             echo "empty_patch" > /tmp/crivo2/failed_phase.txt
             echo "The producer's patch is empty (no source changes were captured)." > /tmp/crivo2/error_log.txt
             echo "have_patch=false" >> "$GITHUB_OUTPUT"
@@ -90,10 +90,10 @@ jobs:
 
           cd "$GITHUB_WORKSPACE"
           if git apply --whitespace=nowarn /tmp/crivo2/patch.diff 2> /tmp/crivo2/apply_err.txt; then
-            echo "✅ Patch applied."
+            echo "Patch applied."
             echo "apply_ok=true" >> "$GITHUB_OUTPUT"
           else
-            echo "❌ git apply failed:"; cat /tmp/crivo2/apply_err.txt
+            echo "git apply failed:"; cat /tmp/crivo2/apply_err.txt
             echo "apply" > /tmp/crivo2/failed_phase.txt
             { echo "git apply failed for the producer's patch:"; cat /tmp/crivo2/apply_err.txt; } > /tmp/crivo2/error_log.txt
             echo "apply_ok=false" >> "$GITHUB_OUTPUT"
@@ -110,7 +110,7 @@ jobs:
           elif [ -x /usr/local/go/bin/go ]; then
             GOBIN_DIR="/usr/local/go/bin"
           else
-            echo "❌ No suitable Go bootstrap toolchain found."; exit 1
+            echo "No suitable Go bootstrap toolchain found."; exit 1
           fi
           echo "$GOBIN_DIR" >> "$GITHUB_PATH"
           echo "GOROOT_BOOTSTRAP=$("$GOBIN_DIR/go" env GOROOT)" >> "$GITHUB_ENV"
@@ -133,8 +133,8 @@ jobs:
             ( cd /tmp/dsb/wrk2 && make -j"$(nproc)" > /tmp/wrk2-build.log 2>&1; tail -3 /tmp/wrk2-build.log )
             cp /tmp/dsb/wrk2/wrk "$(go env GOPATH)/bin/wrk2" 2>/dev/null || sudo cp /tmp/dsb/wrk2/wrk /usr/local/bin/wrk2 2>/dev/null || true
           fi
-          command -v perf &>/dev/null && echo "✅ perf: $(perf --version 2>&1 | head -1)" || echo "⚠ perf not available"
-          echo "✅ Bootstrap complete."
+          command -v perf &>/dev/null && echo "perf: $(perf --version 2>&1 | head -1)" || echo "perf not available"
+          echo "Bootstrap complete."
 
       - name: Build baseline + patched compilers
         id: build_compilers
@@ -158,7 +158,7 @@ jobs:
             echo "Patched: $("$GITHUB_WORKSPACE/bin/go" version)"
             echo "patched_build=ok" >> "$GITHUB_OUTPUT"
           else
-            echo "❌ PATCHED build FAILED — the producer's edit does not compile."
+            echo "PATCHED build FAILED — the producer's edit does not compile."
             tail -40 /tmp/crivo2/patched-make.log
             echo "build" > /tmp/crivo2/failed_phase.txt
             { echo "Patched compiler build (make.bash) failed:"; echo; tail -120 /tmp/crivo2/patched-make.log; } > /tmp/crivo2/error_log.txt
@@ -261,7 +261,7 @@ jobs:
 
           docker compose -f /tmp/crivo2-compose-infra.yml up -d 2>&1 | tail -5
           sleep 15
-          for i in $(seq 1 30); do curl -sf http://localhost:8500/v1/status/leader >/dev/null 2>&1 && { echo "✅ Consul ready"; break; }; sleep 2; done
+          for i in $(seq 1 30); do curl -sf http://localhost:8500/v1/status/leader >/dev/null 2>&1 && { echo "Consul ready"; break; }; sleep 2; done
 
           run_variant () {
             local variant="$1" outdir="/tmp/crivo2/${1}-perf"
@@ -269,7 +269,7 @@ jobs:
             echo "=== Perf stat under load: $variant ==="
             for svc in $SERVICES; do /tmp/crivo2/$variant/$svc & echo $! > /tmp/crivo2-${svc}.pid; done
             sleep 15
-            for i in $(seq 1 10); do curl -sf http://localhost:5000/ >/dev/null 2>&1 && { echo "✅ frontend up"; break; }; sleep 2; done
+            for i in $(seq 1 10); do curl -sf http://localhost:5000/ >/dev/null 2>&1 && { echo "frontend up"; break; }; sleep 2; done
             if command -v perf &>/dev/null; then
               sudo perf stat -a -e "$PERF_EVENTS" -M "$PERF_TMA" -o "$outdir/perf_stat.txt" -- sleep "$WRK2_DURATION" &
               local perf_pid=$!
@@ -282,7 +282,7 @@ jobs:
               wait $perf_pid 2>/dev/null || true
               echo "--- $variant perf_stat ---"; cat "$outdir/perf_stat.txt" 2>/dev/null || true
             else
-              echo "⚠ perf unavailable"
+              echo "perf unavailable"
             fi
             for svc in $SERVICES; do local p; p=$(cat /tmp/crivo2-${svc}.pid 2>/dev/null || true); [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
             wait 2>/dev/null || true
@@ -290,17 +290,17 @@ jobs:
           run_variant baseline
           run_variant patched
           docker compose -f /tmp/crivo2-compose-infra.yml down 2>&1 | tail -3 || true
-          echo "✅ Benchmarking complete."
+          echo "Benchmarking complete."
 
-      # Compiler-sensitive frontend Kubernetes benchmarks. scheduler_perf and
-      # apiserver are integration-test binaries built WITH the compiler under test
-      # (GOTOOLCHAIN=local), so — unlike the live-cluster kube-burner /
-      # clusterloader2 workloads, which profile a prebuilt kind apiserver — they
-      # genuinely isolate a baseline-vs-patched compiler difference. Each is
-      # profiled with the SAME perf events as HotelReservation so the identical
-      # frontend_tiered_score scoring applies. Non-fatal: any failure here just
-      # drops that workload from the aggregate (HR-only fallback preserves the old
-      # behavior), so it never blocks the pipeline.
+      # Compiler-sensitive frontend benchmarks. scheduler_perf and apiserver are
+      # integration-test binaries, and etcd is a server, all built WITH the
+      # compiler under test (GOTOOLCHAIN=local), so — unlike the live-cluster
+      # kube-burner / clusterloader2 workloads, which profile a prebuilt kind
+      # apiserver — they genuinely isolate a baseline-vs-patched compiler
+      # difference. Each is profiled with the SAME perf events as HotelReservation
+      # so the identical frontend_tiered_score scoring applies. Non-fatal: any
+      # failure here just drops that workload from the aggregate (HR-only fallback
+      # preserves the old behavior), so it never blocks the pipeline.
       - name: Profile frontend benchmarks (baseline + patched)
         id: frontend_bench
         if: steps.build_compilers.outputs.patched_build == 'ok'
@@ -317,17 +317,17 @@ jobs:
 
           echo "=== Provisioning frontend benchmarks (etcd + kubernetes source) ==="
           if ! bash "$FE/provision_pipeline.sh"; then
-            echo "⚠ frontend benchmark provisioning failed — skipping (HR-only aggregate)."
+            echo "frontend benchmark provisioning failed — skipping (HR-only aggregate)."
             exit 0
           fi
 
           echo "=== Profiling frontend benchmarks: BASELINE compiler ==="
           VARIANT=baseline GO=/tmp/go2-baseline/bin/go GOROOT=/tmp/go2-baseline \
-            bash "$FE/profile_variant.sh" || echo "⚠ baseline frontend profiling had failures"
+            bash "$FE/profile_variant.sh" || echo "baseline frontend profiling had failures"
 
           echo "=== Profiling frontend benchmarks: PATCHED compiler ==="
           VARIANT=patched GO="$GITHUB_WORKSPACE/bin/go" GOROOT="$GITHUB_WORKSPACE" \
-            bash "$FE/profile_variant.sh" || echo "⚠ patched frontend profiling had failures"
+            bash "$FE/profile_variant.sh" || echo "patched frontend profiling had failures"
 
           echo "=== frontend perf outputs ==="
           find "$REPORT_ROOT" -name perf_stat.txt -printf '  %p\n' 2>/dev/null || true
@@ -357,13 +357,14 @@ jobs:
           python3 "$GITHUB_WORKSPACE/.github/crivo/scripts/hotelreservation_perf_report.py" /tmp/crivo2-report --output "$REPORT" 2>/dev/null || true
 
           # ── Per-workload frontend tiered scores + aggregate verdict ──────────
-          # Each workload (HotelReservation + the compiler-sensitive Kubernetes
-          # benchmarks scheduler_perf and apiserver) is scored baseline-vs-patched
+          # Each workload (HotelReservation + the compiler-sensitive benchmarks
+          # scheduler_perf, apiserver and etcd) is scored baseline-vs-patched
           # by frontend_tiered_score (T0 IPC >> T1 i-front MPKI > T2 secondary),
-          # then merged by aggregate_frontend_scores into ONE frontend_score.json
-          # with the same schema, so the downstream expectation gate + orchestrator
-          # judge the optimization across ALL workloads. Missing workloads are
-          # skipped: with HR alone the aggregate equals the old HR-only score.
+          # then merged by aggregate_frontend_scores (geometric mean of per-metric
+          # ratios across workloads) into ONE frontend_score.json with the same
+          # schema, so the downstream expectation gate + orchestrator judge the
+          # optimization across ALL workloads. Missing workloads are skipped: with
+          # HR alone the aggregate equals the old HR-only score.
           SCRIPTS="$GITHUB_WORKSPACE/.github/crivo/scripts"
           mkdir -p /tmp/crivo2/scores
           AGG_ARGS=()
@@ -378,10 +379,10 @@ jobs:
           if [ -s /tmp/crivo2/scores/hotelreservation.json ]; then
             AGG_ARGS+=(--score "hotelreservation=/tmp/crivo2/scores/hotelreservation.json")
           else
-            echo "⚠ HotelReservation score unavailable."
+            echo "HotelReservation score unavailable."
           fi
 
-          for bench in scheduler_perf apiserver; do
+          for bench in scheduler_perf apiserver etcd; do
             BDIR="/tmp/crivo2/frontend/$bench"
             if [ -f "$BDIR/baseline/perf_stat.txt" ] && [ -f "$BDIR/patched/perf_stat.txt" ]; then
               echo "=== Scoring $bench ==="
@@ -391,10 +392,10 @@ jobs:
               if [ -s "/tmp/crivo2/scores/$bench.json" ]; then
                 AGG_ARGS+=(--score "$bench=/tmp/crivo2/scores/$bench.json")
               else
-                echo "⚠ $bench score unavailable (parse failure)."
+                echo "$bench score unavailable (parse failure)."
               fi
             else
-              echo "⚠ $bench perf output missing — excluded from the aggregate."
+              echo "$bench perf output missing — excluded from the aggregate."
             fi
           done
 
@@ -409,7 +410,7 @@ jobs:
               --benchmarks-json /tmp/crivo2/benchmarks.json \
               --output "$FSCORE_MD" > /dev/null 2>&1 || true
           else
-            echo "⚠ No workload scores available — no aggregate frontend_score.json."
+            echo "No workload scores available — no aggregate frontend_score.json."
           fi
           echo "=== frontend_score.json (aggregate) ==="; cat /tmp/crivo2/frontend_score.json 2>/dev/null || echo "(none)"
           echo "=== benchmarks.json ==="; cat /tmp/crivo2/benchmarks.json 2>/dev/null || echo "(none)"
@@ -428,7 +429,7 @@ jobs:
 
           BODY=/tmp/crivo2-report/issue_body.md
           {
-            echo "# 🏨 Crivo2 HotelReservation Performance Report"
+            echo "# Crivo2 HotelReservation Performance Report"
             echo
             echo "- **Spec**: \`$SPEC_FILE\`"
             echo "- **Attempt**: ${ATTEMPT:-1} of up to ${MAX_RETRIES:-5} retries"

@@ -184,8 +184,7 @@ def evaluate(expected: dict | None,
 
 
 def render_markdown(payload: dict) -> str:
-    emoji = {"ACCEPT": "✅", "REJECT": "❌", "NONE": "➖"}.get(payload["verdict"], "")
-    L = [f"## 🎯 Expected-gains gate — verdict: {emoji} **{payload['verdict']}**", ""]
+    L = [f"## Expected-gains gate — verdict: **{payload['verdict']}**", ""]
     if not payload.get("declared"):
         L.append(f"- {payload['reason']}")
         return "\n".join(L) + "\n"
@@ -199,7 +198,7 @@ def render_markdown(payload: dict) -> str:
         a = c["actual_pct"]
         a_s = (f"{a:+.2f}%" if a is not None
                else ("n/a" if c["present"] else "unmeasured"))
-        res = "✅ met" if c["met"] else "❌ unmet"
+        res = "met" if c["met"] else "unmet"
         L.append(f"| {c['metric']} | +{c['min_pct']:.2f}% | {a_s} | {res} |")
     return "\n".join(L) + "\n"
 

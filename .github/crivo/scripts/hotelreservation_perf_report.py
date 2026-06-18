@@ -296,7 +296,7 @@ def generate_report(data_dir: Path) -> tuple[str, dict]:
     meta_path = data_dir / "metadata.json"
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
 
-    lines.append("# 📊 Crivo HotelReservation Performance Report")
+    lines.append("# Crivo HotelReservation Performance Report")
     lines.append("")
     lines.append(f"**Generated**: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}")
     lines.append(f"**Stock Go**: `{meta.get('stock_go', 'unknown')}`")
@@ -310,7 +310,7 @@ def generate_report(data_dir: Path) -> tuple[str, dict]:
     lines.append("")
 
     # ── Build Time ───────────────────────────────────────────────────
-    lines.append("## ⏱️ Build Time Comparison")
+    lines.append("## Build Time Comparison")
     lines.append("")
     b_time = float((data_dir / "baseline" / "build_time.txt").read_text().strip()) if (data_dir / "baseline" / "build_time.txt").exists() else 0
     p_time = float((data_dir / "patched" / "build_time.txt").read_text().strip()) if (data_dir / "patched" / "build_time.txt").exists() else 0
@@ -326,7 +326,7 @@ def generate_report(data_dir: Path) -> tuple[str, dict]:
     artifact["build_time"] = {"baseline": b_time, "patched": p_time, "delta_s": delta_time, "delta_pct": delta_pct}
 
     # ── Binary Sizes ─────────────────────────────────────────────────
-    lines.append("## 📦 Binary Size Comparison")
+    lines.append("## Binary Size Comparison")
     lines.append("")
     lines.append("| Service | Baseline | Patched | Δ | Δ% |")
     lines.append("|---------|----------|---------|---|-----|")
@@ -347,7 +347,7 @@ def generate_report(data_dir: Path) -> tuple[str, dict]:
     artifact["binary_sizes"] = size_data
 
     # ── Perf Counters ────────────────────────────────────────────────
-    lines.append("## 🔬 Microarchitectural Performance Counters")
+    lines.append("## Microarchitectural Performance Counters")
     lines.append("")
 
     b_perf = parse_perf_stat_text(data_dir / "baseline" / "perf_stat.txt")
@@ -382,8 +382,8 @@ def generate_report(data_dir: Path) -> tuple[str, dict]:
             cd = cohens_d(b_mean, b_std, p_mean, p_std)
             el = effect_label(cd)
 
-            sig = "✅" if test["significant"] else "—"
-            direction = "📉" if delta < 0 else "📈" if delta > 0 else "—"
+            sig = "yes" if test["significant"] else "—"
+            direction = "down" if delta < 0 else "up" if delta > 0 else "—"
 
             lines.append(
                 f"| {counter} | {fmt_num(b_mean)}±{fmt_num(b_std)} | "
@@ -484,7 +484,7 @@ def generate_report(data_dir: Path) -> tuple[str, dict]:
         lines.append("")
 
     # ── wrk2 Latency ─────────────────────────────────────────────────
-    lines.append("## 🌐 wrk2 Latency Comparison")
+    lines.append("## wrk2 Latency Comparison")
     lines.append("")
 
     b_wrk = parse_wrk2_output(data_dir / "baseline" / "wrk2_output.txt")
@@ -504,7 +504,7 @@ def generate_report(data_dir: Path) -> tuple[str, dict]:
         lines.append("")
 
     # ── Compilation Stats ────────────────────────────────────────────
-    lines.append("## 🏗️ Compilation Statistics Delta")
+    lines.append("## Compilation Statistics Delta")
     lines.append("")
 
     comp_stats = {}
@@ -543,7 +543,7 @@ def generate_report(data_dir: Path) -> tuple[str, dict]:
                 p_count = p_text.count("Proved")
 
         delta = p_count - b_count
-        direction = "📉 fewer" if delta < 0 else "📈 more" if delta > 0 else "—"
+        direction = "fewer" if delta < 0 else "more" if delta > 0 else "—"
         lines.append(f"- **{label}**: {b_count:,} → {p_count:,} ({delta:+,} {direction})")
         comp_stats[logfile] = {"baseline": b_count, "patched": p_count, "delta": delta}
 
@@ -551,7 +551,7 @@ def generate_report(data_dir: Path) -> tuple[str, dict]:
     artifact["compilation_stats"] = comp_stats
 
     # ── Verdict ──────────────────────────────────────────────────────
-    lines.append("## 🏁 Verdict")
+    lines.append("## Verdict")
     lines.append("")
 
     sig_improvements = sum(1 for p in artifact.get("perf_counters", [])
@@ -560,16 +560,16 @@ def generate_report(data_dir: Path) -> tuple[str, dict]:
                           if p["significant"] and p["delta"] > 0)
 
     if sig_regressions == 0 and sig_improvements > 0:
-        verdict = "✅ APPROVED"
+        verdict = "APPROVED"
         lines.append(f"**{verdict}** — {sig_improvements} significant improvement(s), 0 regressions.")
     elif sig_regressions == 0 and sig_improvements == 0:
-        verdict = "🔍 INCONCLUSIVE"
+        verdict = "INCONCLUSIVE"
         lines.append(f"**{verdict}** — No statistically significant changes detected.")
     elif sig_improvements > sig_regressions:
-        verdict = "⚠️ MIXED"
+        verdict = "MIXED"
         lines.append(f"**{verdict}** — {sig_improvements} improvement(s) vs {sig_regressions} regression(s).")
     else:
-        verdict = "❌ REJECTED"
+        verdict = "REJECTED"
         lines.append(f"**{verdict}** — {sig_regressions} significant regression(s) detected.")
 
     lines.append("")
