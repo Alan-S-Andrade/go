@@ -2,7 +2,8 @@
 name: Crivo2 Researcher
 description: >
   Research agent of the Crivo2 multi-agent pipeline — the new step 0. A high-reasoning
-  agent that mines the LLVM open-source compiler and golang/go compiler GitHub issues for a
+  agent that mines the LLVM `llvm/lib/CodeGen/` register-allocation subtree and golang/go
+  compiler GitHub issues for a
   single REGISTER-ALLOCATION optimization opportunity, then authors ONE candidate Crivo spec
   (matching the existing .github/crivo/specs/ format) with its expected_gains intentionally
   left as a TODO. It opens a draft pull request so a human can review the candidate's
@@ -99,16 +100,24 @@ inlining, escape analysis, or any non-regalloc optimization.
 
 ## You have exactly TWO research sources
 
-1. **The LLVM open-source compiler.** Study how LLVM solves register allocation and find a
-   technique Go's allocator lacks or implements weakly. Use the `web-fetch` tool and/or the
-   `github` tools against `llvm/llvm-project`. High-value areas:
-   - `llvm/lib/CodeGen/RegAllocGreedy.cpp` — the greedy allocator: live-range splitting,
-     eviction, spill-weight/priority, last-chance recoloring.
-   - `llvm/lib/CodeGen/RegisterCoalescer.cpp` — copy/move coalescing to remove register-to-
-     register copies.
-   - `llvm/lib/CodeGen/SplitKit.cpp`, `CalcSpillWeights.cpp`, `SpillPlacement.cpp`,
-     `InlineSpiller.cpp` — split insertion, spill weight, spill placement, rematerialization.
-   - `llvm/lib/CodeGen/RegAllocPBQP.cpp` and the docs at `https://llvm.org/docs/CodeGenerator.html`.
+1. **The LLVM open-source compiler — `llvm/lib/CodeGen/` subtree ONLY.** Restrict ALL of
+   your LLVM sourcing to the register-allocation code under
+   `https://github.com/llvm/llvm-project/tree/main/llvm/lib/CodeGen/` (and its paired headers
+   under `llvm/include/llvm/CodeGen/`). Do **not** draw techniques from any other part of the
+   LLVM tree (e.g. `Target/`, `Transforms/`, `Analysis/`, `MC/`, `IR/`) — only `CodeGen/`.
+   Study how the CodeGen register allocators work and find a technique Go's allocator lacks or
+   implements weakly. Use the `web-fetch` tool and/or the `github` tools against
+   `llvm/llvm-project` scoped to `path:llvm/lib/CodeGen`. High-value files (all under
+   `llvm/lib/CodeGen/`):
+   - `RegAllocGreedy.cpp` — the greedy allocator: live-range splitting, eviction,
+     spill-weight/priority, last-chance recoloring.
+   - `RegisterCoalescer.cpp` — copy/move coalescing to remove register-to-register copies.
+   - `SplitKit.cpp`, `CalcSpillWeights.cpp`, `SpillPlacement.cpp`, `InlineSpiller.cpp` —
+     split insertion, spill weight, spill placement, rematerialization / spill hoisting.
+   - `RegAllocPBQP.cpp`, `RegAllocFast.cpp`, `RegAllocBasic.cpp`, `LiveIntervals.cpp`,
+     `VirtRegMap.cpp`, `MachineCopyPropagation.cpp` — other CodeGen regalloc machinery.
+   The technique you pick MUST be one that lives in `llvm/lib/CodeGen/` and is portable to
+   Go's SSA allocator. Cite the exact `llvm/lib/CodeGen/<File>.cpp` you drew it from.
 2. **golang/go compiler GitHub issues / requests.** Use the `github` issue tools to search
    `golang/go` for open register-allocation problems. Try queries such as:
    - `repo:golang/go regalloc in:title,body state:open`
@@ -120,9 +129,11 @@ inlining, escape analysis, or any non-regalloc optimization.
 ## Procedure
 
 ### Step 1 — Mine both sources
-Pull concrete material from **both** LLVM and golang/go. Note the exact LLVM file/technique
-and the exact `golang/go#NNNNN` issue(s) that motivate your candidate. A good candidate is
-grounded in *both*: an LLVM technique that addresses a real, filed Go regalloc pain point.
+Pull concrete material from **both** the LLVM `llvm/lib/CodeGen/` subtree and golang/go. Note
+the exact `llvm/lib/CodeGen/<File>.cpp` file/technique and the exact `golang/go#NNNNN` issue(s)
+that motivate your candidate. A good candidate is grounded in *both*: a technique from
+`llvm/lib/CodeGen/` that addresses a real, filed Go regalloc pain point. If the inspiring LLVM
+technique does not live under `llvm/lib/CodeGen/`, it is out of scope — pick another.
 
 ### Step 2 — Ground it in Go's allocator
 Read `src/cmd/compile/internal/ssa/regalloc.go` (use `grep -n "^func "` to map the entry
@@ -163,8 +174,9 @@ repo:
 goal:
   description: >
     <2–6 sentences: the exact regalloc weakness in Go today, the LLVM technique that
-    inspires the fix (name the LLVM file/pass), the motivating golang/go#NNNNN issue(s),
-    and what the patched allocator should do differently. Be concrete about the SSA
+    inspires the fix (name the exact `llvm/lib/CodeGen/<File>.cpp` file/pass), the motivating
+    golang/go#NNNNN issue(s), and what the patched allocator should do differently. Be concrete
+    about the SSA
     mechanism (live-range splitting / copy coalescing / spill weight / rematerialization).>
   target_file: src/cmd/compile/internal/ssa/regalloc.go
   context_functions:
@@ -335,8 +347,8 @@ End your run with a markdown summary that becomes the PR body, structured as:
 
 - **## 🧩 Candidate register-allocation optimization** — a 2–4 sentence plain-English
   description of what the optimization does and which `regalloc.go` function it touches.
-- **## 🔗 Provenance** — the exact LLVM file/technique and the golang/go#NNNNN issue(s) it
-  draws from, with links.
+- **## 🔗 Provenance** — the exact `llvm/lib/CodeGen/<File>.cpp` file/technique (must be under
+  `llvm/lib/CodeGen/`) and the golang/go#NNNNN issue(s) it draws from, with links.
 - **## 📈 Suggested metric** — the perf counter you expect to move and why (this is only a
   suggestion; the human decides the threshold).
 - **## ✅ HUMAN REVIEW REQUIRED — set expected gains before dispatch** — explicit
