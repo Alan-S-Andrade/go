@@ -5,7 +5,15 @@
 # writing a `perf stat` text report per benchmark in the report layout consumed by
 # frontend_tiered_score.py:
 #
-#     $REPORT_ROOT/<bench>/<VARIANT>/perf_stat.txt
+#     $REPORT_ROOT/<bench>/<VARIANT>/perf_stat.txt      (trial 1)
+#     $REPORT_ROOT/<bench>/<VARIANT>/perf_stat.r2.txt   (trial 2)
+#     ...                                               (trial REPS)
+#
+# Each benchmark is measured REPS times (default 3). frontend_tiered_score.py
+# globs every `*perf_stat*.txt` in a variant dir as a separate trial and
+# aggregates them (mean per metric + a relative-stdev noise band), so a single
+# noisy micro-run can no longer decide a verdict: a swing within the trial-to-trial
+# variance is reported as "noise", not a regression.
 #
 # The test binaries (and the etcd server) are (re)built with the variant's
 # compiler via GOTOOLCHAIN=local, so each variant's binary genuinely reflects that
@@ -29,6 +37,7 @@
 #   PERF_TMA             comma-separated perf -M metrics (defaults match HotelReservation)
 #   SCHED_NODES          scheduler_perf node count label (default 5000Nodes)
 #   APISERVER_BENCHTIME  apiserver -test.benchtime (default 10s)
+#   REPS                 number of measured repetitions per benchmark (default 3)
 #   ETCD_CONNS           etcd benchmark gRPC connections (default 100)
 #   ETCD_CLIENTS         etcd benchmark concurrent clients (default 1000)
 #   ETCD_TOTAL           etcd benchmark put operations (default 1000000)
@@ -51,6 +60,9 @@ ETCD_SRC="${ETCD_SRC:-$BUILD/etcd-src}"
 REPORT_ROOT="${REPORT_ROOT:-/tmp/crivo2/frontend}"
 SCHED_NODES="${SCHED_NODES:-5000Nodes}"
 APISERVER_BENCHTIME="${APISERVER_BENCHTIME:-10s}"
+REPS="${REPS:-3}"
+case "$REPS" in ''|*[!0-9]*) REPS=3 ;; esac
+[ "$REPS" -ge 1 ] 2>/dev/null || REPS=3
 ETCD_CONNS="${ETCD_CONNS:-100}"
 ETCD_CLIENTS="${ETCD_CLIENTS:-1000}"
 ETCD_TOTAL="${ETCD_TOTAL:-1000000}"
@@ -72,6 +84,15 @@ if ! command -v perf >/dev/null 2>&1; then
   echo "perf not available — cannot profile frontend benchmarks; skipping."
   exit 0
 fi
+
+# rep_outfile <dir> <idx>  -- per-trial perf_stat path. Trial 1 keeps the
+# canonical name `perf_stat.txt`; later trials are `perf_stat.r<idx>.txt`. All
+# match frontend_tiered_score.py's `*perf_stat*.txt` glob, so each is scored as a
+# separate trial of the same variant.
+rep_outfile() {
+  local d="$1" i="$2"
+  if [ "$i" -le 1 ]; then echo "$d/perf_stat.txt"; else echo "$d/perf_stat.r$i.txt"; fi
+}
 
 # perf_capture <outfile> <command...>  -- run a command under perf stat (text
 # format) with the canonical events, profiling just that process subtree.
@@ -104,14 +125,18 @@ sched_perf() {
     echo "  scheduler_perf build failed:"; tail -8 "$bin.build.log" 2>/dev/null
     return 0
   fi
-  echo "==> [$VARIANT] profiling scheduler_perf (SchedulingBasic/$SCHED_NODES)"
-  perf_capture "$d/perf_stat.txt" bash -c \
-    "cd '$KUBE_SRC/test/integration/scheduler_perf' && \
-     '$bin' -test.run='^\$' \
-       -test.bench='BenchmarkPerfScheduling/SchedulingBasic/$SCHED_NODES' \
-       -test.benchtime=1x -perf-scheduling-label-filter=performance" \
-    || echo "  scheduler_perf run failed"
-  echo "  --- scheduler_perf/$VARIANT perf_stat ---"; sed -n '1,40p' "$d/perf_stat.txt" 2>/dev/null
+  echo "==> [$VARIANT] profiling scheduler_perf x$REPS (SchedulingBasic/$SCHED_NODES)"
+  local i out
+  for i in $(seq 1 "$REPS"); do
+    out="$(rep_outfile "$d" "$i")"
+    perf_capture "$out" bash -c \
+      "cd '$KUBE_SRC/test/integration/scheduler_perf' && \
+       '$bin' -test.run='^\$' \
+         -test.bench='BenchmarkPerfScheduling/SchedulingBasic/$SCHED_NODES' \
+         -test.benchtime=1x -perf-scheduling-label-filter=performance" \
+      || echo "  scheduler_perf run $i/$REPS failed"
+  done
+  echo "  --- scheduler_perf/$VARIANT perf_stat (trial 1 of $REPS) ---"; sed -n '1,40p' "$d/perf_stat.txt" 2>/dev/null
 }
 
 # ---- 2) apiserver ----------------------------------------------------------
@@ -123,13 +148,17 @@ apiserver() {
     echo "  apiserver build failed:"; tail -8 "$bin.build.log" 2>/dev/null
     return 0
   fi
-  echo "==> [$VARIANT] profiling apiserver (FieldValidation/Post/post-strict-validation)"
-  perf_capture "$d/perf_stat.txt" bash -c \
-    "'$bin' -test.run='^\$' \
-       -test.bench='BenchmarkFieldValidation/Post/post-strict-validation\$' \
-       -test.benchtime='$APISERVER_BENCHTIME'" \
-    || echo "  apiserver run failed"
-  echo "  --- apiserver/$VARIANT perf_stat ---"; sed -n '1,40p' "$d/perf_stat.txt" 2>/dev/null
+  echo "==> [$VARIANT] profiling apiserver x$REPS (FieldValidation/Post/post-strict-validation)"
+  local i out
+  for i in $(seq 1 "$REPS"); do
+    out="$(rep_outfile "$d" "$i")"
+    perf_capture "$out" bash -c \
+      "'$bin' -test.run='^\$' \
+         -test.bench='BenchmarkFieldValidation/Post/post-strict-validation\$' \
+         -test.benchtime='$APISERVER_BENCHTIME'" \
+      || echo "  apiserver run $i/$REPS failed"
+  done
+  echo "  --- apiserver/$VARIANT perf_stat (trial 1 of $REPS) ---"; sed -n '1,40p' "$d/perf_stat.txt" 2>/dev/null
 }
 
 # ---- 3) etcd (server built from source, heavy write-mixed load) -------------
@@ -182,26 +211,36 @@ etcd_bench() {
   fi
 
   echo "==> [$VARIANT] driving heavy load (put total=$ETCD_TOTAL conns=$ETCD_CONNS clients=$ETCD_CLIENTS val=$ETCD_VALSIZE), then range reads"
-  # Write-heavy phase followed by a linearizable range read phase, in the
-  # background so perf can attach to the *server* PID over a fixed window.
+  # Continuous write-heavy + linearizable-range load, looped in the background so
+  # perf can attach to the *server* PID over REPS fixed windows. The loop runs
+  # until the sentinel file is removed after the last perf window.
+  local stop="$d/.loadstop"; : > "$stop"
   (
-    "$bench" --endpoints="$ep" --conns="$ETCD_CONNS" --clients="$ETCD_CLIENTS" \
-      put --total="$ETCD_TOTAL" --val-size="$ETCD_VALSIZE" --key-size=32 \
-      --sequential-keys --key-space-size="$ETCD_TOTAL" >/dev/null 2>&1
-    "$bench" --endpoints="$ep" --conns="$ETCD_CONNS" --clients="$ETCD_CLIENTS" \
-      range key --total="$ETCD_TOTAL" --consistency=l >/dev/null 2>&1
+    while [ -f "$stop" ]; do
+      "$bench" --endpoints="$ep" --conns="$ETCD_CONNS" --clients="$ETCD_CLIENTS" \
+        put --total="$ETCD_TOTAL" --val-size="$ETCD_VALSIZE" --key-size=32 \
+        --sequential-keys --key-space-size="$ETCD_TOTAL" >/dev/null 2>&1
+      [ -f "$stop" ] || break
+      "$bench" --endpoints="$ep" --conns="$ETCD_CONNS" --clients="$ETCD_CLIENTS" \
+        range key --total="$ETCD_TOTAL" --consistency=l >/dev/null 2>&1
+    done
   ) &
   local lpid=$!
   sleep 2  # let the load ramp before sampling
 
-  echo "==> [$VARIANT] profiling etcd server PID=$epid for ${ETCD_WINDOW}s"
-  perf_capture_pid "$d/perf_stat.txt" "$epid" "$ETCD_WINDOW"
+  local i out
+  for i in $(seq 1 "$REPS"); do
+    out="$(rep_outfile "$d" "$i")"
+    echo "==> [$VARIANT] profiling etcd server PID=$epid window $i/$REPS for ${ETCD_WINDOW}s"
+    perf_capture_pid "$out" "$epid" "$ETCD_WINDOW"
+  done
 
   # Tear down load + server.
+  rm -f "$stop"
   kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null
   kill "$epid" 2>/dev/null; wait "$epid" 2>/dev/null
   rm -rf "$datadir"
-  echo "  --- etcd/$VARIANT perf_stat ---"; sed -n '1,40p' "$d/perf_stat.txt" 2>/dev/null
+  echo "  --- etcd/$VARIANT perf_stat (trial 1 of $REPS) ---"; sed -n '1,40p' "$d/perf_stat.txt" 2>/dev/null
 }
 
 sched_perf
