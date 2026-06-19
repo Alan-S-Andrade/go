@@ -1,0 +1,165 @@
+# Crivo2 multi-agent pipeline — deterministic spec launcher / human-review gate (no LLM).
+#
+# This is the bridge between the new research agent (step 0) and the producer (step 1).
+# The "Crivo2 Researcher" agent authors ONE candidate register-allocation spec under
+# .github/crivo/specs/ and opens a DRAFT pull request whose expected_gains are left as a
+# `REPLACE_ME_HUMAN_REVIEW` sentinel. A human reviews the candidate's description, replaces
+# the sentinel with the expected performance gain, and merges the PR.
+#
+# When such a spec lands on `main` (PR merge) — or a maintainer manually dispatches one —
+# this workflow VALIDATES that a human filled in the expected gains (no sentinel, numeric
+# min_pct present) and only THEN dispatches the "Crivo2 Producer". If the sentinel is still
+# present, it refuses to dispatch and explains that human review is still required. This is
+# the enforced "human approves expected gains before the producer runs" gate.
+name: Crivo2 Launch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/crivo/specs/**.yaml"
+  workflow_dispatch:
+    inputs:
+      spec_file:
+        description: "Spec YAML under .github/crivo/specs/ to launch (e.g. regalloc-copy-coalesce.yaml). Must have human-filled expected_gains."
+        required: true
+        type: string
+      max_retries:
+        description: "Max producer repair retries before the orchestrator escalates."
+        required: false
+        type: string
+        default: "5"
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  launch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install pyyaml
+        run: pip install --quiet pyyaml
+
+      - name: Determine candidate spec files
+        id: cand
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_SPEC: ${{ github.event.inputs.spec_file }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          SPEC_DIR=".github/crivo/specs"
+          : > /tmp/crivo2-candidates.txt
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            CAND="$DISPATCH_SPEC"
+            # accept either a bare filename or a repo-relative path
+            case "$CAND" in
+              */*) : ;;
+              *)   CAND="$SPEC_DIR/$CAND" ;;
+            esac
+            if [ -f "$CAND" ]; then echo "$CAND" >> /tmp/crivo2-candidates.txt; fi
+          else
+            # push: only specs added/modified in this push
+            if git rev-parse -q --verify "$BEFORE_SHA^{commit}" >/dev/null 2>&1 \
+               && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+              RANGE="$BEFORE_SHA..$AFTER_SHA"
+            else
+              RANGE="${AFTER_SHA}^..${AFTER_SHA}"
+            fi
+            git diff --name-only --diff-filter=AM "$RANGE" -- "$SPEC_DIR" \
+              | grep -E '\.ya?ml$' >> /tmp/crivo2-candidates.txt || true
+          fi
+
+          echo "--- candidate spec files ---"
+          cat /tmp/crivo2-candidates.txt || true
+          if [ ! -s /tmp/crivo2-candidates.txt ]; then
+            echo "No candidate spec files to evaluate."
+            echo "have=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate human-review gate and dispatch the producer
+        if: steps.cand.outputs.have == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          MAX_RETRIES: ${{ github.event.inputs.max_retries }}
+        run: |
+          set -euo pipefail
+          MAX_RETRIES="${MAX_RETRIES:-5}"
+          SENTINEL="REPLACE_ME_HUMAN_REVIEW"
+          rc=0
+
+          while IFS= read -r SPEC; do
+            [ -n "$SPEC" ] || continue
+            STEM="$(basename "$SPEC")"
+            echo "::group::Evaluating $SPEC"
+
+            # ---- Human-review gate: expected_gains must be filled in by a human ----
+            if grep -q "$SENTINEL" "$SPEC"; then
+              echo "⛔ $STEM still contains the $SENTINEL sentinel — expected_gains not yet"
+              echo "   set by a human. NOT dispatching. A reviewer must replace the sentinel"
+              echo "   with a real minimum % improvement and re-merge/re-dispatch."
+              echo "::endgroup::"
+              continue
+            fi
+
+            # ---- Structural validation: expected_gains present with numeric min_pct ----
+            if ! python3 - "$SPEC" <<'PY'
+          import sys, yaml
+          spec = yaml.safe_load(open(sys.argv[1]))
+          eg = (spec or {}).get("expected_gains")
+          assert isinstance(eg, dict), "expected_gains block missing"
+          assert eg.get("mode") in ("all", "any"), f"expected_gains.mode invalid: {eg.get('mode')!r}"
+          metrics = eg.get("metrics") or []
+          assert metrics, "expected_gains.metrics is empty"
+          for m in metrics:
+              assert m.get("metric"), f"metric name missing in {m!r}"
+              mp = m.get("min_pct")
+              assert isinstance(mp, (int, float)), f"min_pct must be numeric (human-set), got {mp!r}"
+          print(f"✅ expected_gains OK: mode={eg['mode']} metrics={[m['metric'] for m in metrics]}")
+          PY
+            then
+              echo "⛔ $STEM failed expected_gains validation — NOT dispatching."
+              rc=1
+              echo "::endgroup::"
+              continue
+            fi
+
+            # ---- Passed the gate: dispatch the producer (attempt 1) ----
+            echo "🚀 Dispatching Crivo2 Producer for $STEM"
+            cat > /tmp/crivo2-launch-dispatch.json <<JSON
+          {
+            "ref": "main",
+            "inputs": {
+              "spec_file": "$STEM",
+              "attempt": "1",
+              "max_retries": "$MAX_RETRIES"
+            }
+          }
+          JSON
+            if gh api -X POST "repos/$REPO/actions/workflows/crivo2-producer.lock.yml/dispatches" \
+                 --input /tmp/crivo2-launch-dispatch.json; then
+              echo "✅ Producer dispatched for $STEM."
+            else
+              echo "❌ Failed to dispatch producer for $STEM."
+              rc=1
+            fi
+            echo "::endgroup::"
+          done < /tmp/crivo2-candidates.txt
+
+          exit $rc
