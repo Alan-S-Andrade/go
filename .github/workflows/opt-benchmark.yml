@@ -344,9 +344,12 @@ jobs:
       # kube-burner / clusterloader2 workloads, which profile a prebuilt kind
       # apiserver — they genuinely isolate a baseline-vs-patched compiler
       # difference. Each is profiled with the SAME perf events as HotelReservation
-      # so the identical frontend_tiered_score scoring applies. Non-fatal: any
-      # failure here just drops that workload from the aggregate (HR-only fallback
-      # preserves the old behavior), so it never blocks the pipeline.
+      # so the identical frontend_tiered_score scoring applies. This step is
+      # continue-on-error so an infra hiccup never aborts the job, BUT a workload
+      # that fails to build/provision/profile here produces no perf_stat.txt and is
+      # therefore counted as MISSING suite coverage in the scoring step — with
+      # REQUIRE_FULL_SUITE=true (default) that forces the aggregate verdict to
+      # REJECT, so a partial suite can never be silently ACCEPTED.
       - name: Profile frontend benchmarks (baseline + patched)
         id: frontend_bench
         if: steps.build_compilers.outputs.patched_build == 'ok'
@@ -363,7 +366,7 @@ jobs:
 
           echo "=== Provisioning frontend benchmarks (etcd + kubernetes source) ==="
           if ! bash "$FE/provision_pipeline.sh"; then
-            echo "frontend benchmark provisioning failed — skipping (HR-only aggregate)."
+            echo "::warning::frontend benchmark provisioning failed — scheduler_perf/apiserver/etcd will be MISSING from suite coverage (REQUIRE_FULL_SUITE will REJECT)."
             exit 0
           fi
 
@@ -378,6 +381,48 @@ jobs:
           echo "=== frontend perf outputs ==="
           find "$REPORT_ROOT" -name perf_stat.txt -printf '  %p\n' 2>/dev/null || true
 
+      # Disassemble the real baseline + patched benchmark binaries and report how
+      # many of the optimization's TARGETED instructions (the spec's
+      # optimization_firing.forbidden_patterns — e.g. IDIVQ/DIVL for div-elim,
+      # JLE/JGE for branchelim, runtime.panicBounds for BCE) were actually removed
+      # versus the spec's expected/ideal reduction. Uses `go tool objdump` (Go-native,
+      # symbol-aware, same mnemonics the specs declare). Non-fatal/reporting-only:
+      # it never blocks the pipeline; the delta lands in the report + status.json.
+      - name: Assembly instruction-delta (targeted instruction reduction)
+        id: asm_delta
+        if: steps.build_compilers.outputs.patched_build == 'ok'
+        continue-on-error: true
+        env:
+          SPEC_FILE: ${{ env.SPEC_FILE }}
+        run: |
+          set -uo pipefail
+          source /tmp/crivo-venv/bin/activate 2>/dev/null || true
+          GO="$GITHUB_WORKSPACE/bin/go"   # objdump is arch-agnostic; any go works
+          SPEC_PATH="$GITHUB_WORKSPACE/.github/opt/specs/${SPEC_FILE:-unknown.yaml}"
+          FE_BUILD="${BUILD:-$HOME/.cache/crivo-frontend}"
+          BIN_ARGS=()
+
+          # HotelReservation services (built by the HR build step).
+          for svc in frontend geo profile rate recommendation reservation search user; do
+            b="/tmp/opt/baseline/$svc"; p="/tmp/opt/patched/$svc"
+            [ -x "$b" ] && [ -x "$p" ] && BIN_ARGS+=(--binary "hr-$svc=$b:$p")
+          done
+          # Compiler-sensitive frontend binaries (built per-variant by profile_variant.sh).
+          add_pair() { [ -x "$2" ] && [ -x "$3" ] && BIN_ARGS+=(--binary "$1=$2:$3"); }
+          add_pair scheduler_perf "$FE_BUILD/sched_perf.baseline.test"   "$FE_BUILD/sched_perf.patched.test"
+          add_pair apiserver      "$FE_BUILD/apiserver_fv.baseline.test" "$FE_BUILD/apiserver_fv.patched.test"
+          add_pair etcd           "$FE_BUILD/etcd-server.baseline"       "$FE_BUILD/etcd-server.patched"
+
+          if [ "${#BIN_ARGS[@]}" -eq 0 ]; then
+            echo "::warning::No baseline/patched binary pairs available — skipping assembly delta."
+            exit 0
+          fi
+          echo "Disassembling ${#BIN_ARGS[@]} binary pair(s) for spec $SPEC_FILE"
+          python3 "$GITHUB_WORKSPACE/.github/opt/scripts/asm_instruction_delta.py" \
+            --go "$GO" --spec "$SPEC_PATH" "${BIN_ARGS[@]}" \
+            --json /tmp/opt/asm_delta.json --output /tmp/opt/asm_delta.md || true
+          echo "=== asm_delta.md ==="; cat /tmp/opt/asm_delta.md 2>/dev/null || echo "(none)"
+
       - name: Generate perf report
         if: steps.apply.outputs.have_patch == 'true'
         env:
@@ -391,6 +436,7 @@ jobs:
           PRODUCER_RUN_ID: ${{ env.PRODUCER_RUN_ID }}
           BENCH_RUN_ID: ${{ github.run_id }}
           BUILD_STATUS: ${{ steps.build_compilers.outputs.patched_build }}
+          REQUIRE_FULL_SUITE: ${{ env.REQUIRE_FULL_SUITE || 'true' }}
         run: |
           set -uo pipefail
           source /tmp/crivo-venv/bin/activate 2>/dev/null || true
@@ -409,11 +455,22 @@ jobs:
           # then merged by aggregate_frontend_scores (geometric mean of per-metric
           # ratios across workloads) into ONE frontend_score.json with the same
           # schema, so the downstream expectation gate + orchestrator judge the
-          # optimization across ALL workloads. Missing workloads are skipped: with
-          # HR alone the aggregate equals the old HR-only score.
+          # optimization across ALL workloads.
+          #
+          # Coverage gate: the suite EXPECTS all four workloads. With
+          # REQUIRE_FULL_SUITE=true (the default) any workload that fails to
+          # build/provision/profile is reported as missing coverage and the
+          # aggregate is forced to REJECT — so a patch can never be ACCEPTED on a
+          # partial suite (e.g. HotelReservation alone). Set REQUIRE_FULL_SUITE=false
+          # to fall back to the old graceful-degrade behavior.
           SCRIPTS="$GITHUB_WORKSPACE/.github/opt/scripts"
           mkdir -p /tmp/opt/scores
+          EXPECTED_SUITE="hotelreservation scheduler_perf apiserver etcd"
+          : "${REQUIRE_FULL_SUITE:=true}"
           AGG_ARGS=()
+          EXP_ARGS=()
+          for w in $EXPECTED_SUITE; do EXP_ARGS+=(--expected "$w"); done
+          [ "$REQUIRE_FULL_SUITE" = "true" ] && EXP_ARGS+=(--require-coverage)
           # NOTE: frontend_tiered_score.py exits 2 on a REJECT verdict but still
           # writes its --json. Gate on the output FILE, never the exit code, or a
           # regressing workload would be silently dropped from the aggregate.
@@ -425,7 +482,7 @@ jobs:
           if [ -s /tmp/opt/scores/hotelreservation.json ]; then
             AGG_ARGS+=(--score "hotelreservation=/tmp/opt/scores/hotelreservation.json")
           else
-            echo "HotelReservation score unavailable."
+            echo "::warning::HotelReservation score unavailable — counts as missing suite coverage."
           fi
 
           for bench in scheduler_perf apiserver etcd; do
@@ -438,25 +495,25 @@ jobs:
               if [ -s "/tmp/opt/scores/$bench.json" ]; then
                 AGG_ARGS+=(--score "$bench=/tmp/opt/scores/$bench.json")
               else
-                echo "$bench score unavailable (parse failure)."
+                echo "::warning::$bench score unavailable (parse failure) — counts as missing suite coverage."
               fi
             else
-              echo "$bench perf output missing — excluded from the aggregate."
+              echo "::warning::$bench perf output missing — counts as missing suite coverage."
             fi
           done
 
           FSCORE_MD=/tmp/opt/frontend_score.md
           # Aggregate verdict — authoritative basis for the orchestrator's
           # ACCEPT/REJECT on frontend apps. frontend_score.json keeps the same
-          # schema the expectation gate already consumes.
-          if [ "${#AGG_ARGS[@]}" -gt 0 ]; then
-            python3 "$SCRIPTS/aggregate_frontend_scores.py" "${AGG_ARGS[@]}" \
-              --spec "$SPEC_FILE" \
-              --json /tmp/opt/frontend_score.json \
-              --benchmarks-json /tmp/opt/benchmarks.json \
-              --output "$FSCORE_MD" > /dev/null 2>&1 || true
-          else
-            echo "No workload scores available — no aggregate frontend_score.json."
+          # schema the expectation gate already consumes, plus coverage fields
+          # (expected_workloads / missing_workloads / coverage_complete).
+          python3 "$SCRIPTS/aggregate_frontend_scores.py" "${AGG_ARGS[@]}" "${EXP_ARGS[@]}" \
+            --spec "$SPEC_FILE" \
+            --json /tmp/opt/frontend_score.json \
+            --benchmarks-json /tmp/opt/benchmarks.json \
+            --output "$FSCORE_MD" > /dev/null 2>&1 || true
+          if [ ! -s /tmp/opt/frontend_score.json ]; then
+            echo "::warning::No aggregate frontend_score.json was produced."
           fi
           echo "=== frontend_score.json (aggregate) ==="; cat /tmp/opt/frontend_score.json 2>/dev/null || echo "(none)"
           echo "=== benchmarks.json ==="; cat /tmp/opt/benchmarks.json 2>/dev/null || echo "(none)"
@@ -486,6 +543,7 @@ jobs:
             echo
             if [ -f "$FSCORE_MD" ]; then cat "$FSCORE_MD"; echo; fi
             if [ -f "$EXP_MD" ]; then cat "$EXP_MD"; echo; fi
+            if [ -f /tmp/opt/asm_delta.md ]; then cat /tmp/opt/asm_delta.md; echo; fi
             echo "## Validation Gates"
             echo '```'; cat /tmp/opt/gates.txt 2>/dev/null || echo "(no gate results — patched build failed)"; echo '```'
             echo "## perf stat — baseline"
@@ -537,6 +595,20 @@ jobs:
               frontend_score = json.load(open('/tmp/opt/frontend_score.json'))
           except Exception:
               frontend_score = None
+          # Top-level suite-coverage summary so the orchestrator can gate on it
+          # without digging into frontend_score. coverage_complete=False means at
+          # least one expected workload never produced a measurement.
+          if isinstance(frontend_score, dict):
+              coverage = {
+                  'expected': frontend_score.get('expected_workloads', []),
+                  'measured': frontend_score.get('workloads', []),
+                  'missing': frontend_score.get('missing_workloads', []),
+                  'complete': frontend_score.get('coverage_complete', False),
+                  'incomplete_coverage': frontend_score.get('incomplete_coverage', False),
+              }
+          else:
+              coverage = {'expected': [], 'measured': [], 'missing': [],
+                          'complete': False, 'incomplete_coverage': False}
           try:
               expectation = json.load(open('/tmp/opt/expectation.json'))
           except Exception:
@@ -545,6 +617,10 @@ jobs:
               benchmarks = json.load(open('/tmp/opt/benchmarks.json'))
           except Exception:
               benchmarks = None
+          try:
+              asm_delta = json.load(open('/tmp/opt/asm_delta.json'))
+          except Exception:
+              asm_delta = None
           status = {
             'ok': ok,
             'failed_phase': failed_phase,
@@ -559,7 +635,9 @@ jobs:
             'patch_lines': i('PATCH_LINES', '0'),
             'gates': gates,
             'frontend_score': frontend_score,
+            'coverage': coverage,
             'benchmarks': benchmarks,
+            'asm_delta': asm_delta,
             'expectation': expectation,
             'wrk2': {'rps': os.environ.get('WRK2_RPS',''), 'threads': os.environ.get('WRK2_THREADS',''), 'duration': os.environ.get('WRK2_DURATION','')},
             'error_log': error_log,
@@ -583,6 +661,8 @@ jobs:
             /tmp/opt/frontend_score.json
             /tmp/opt/frontend_score.md
             /tmp/opt/benchmarks.json
+            /tmp/opt/asm_delta.json
+            /tmp/opt/asm_delta.md
             /tmp/opt/scores/
             /tmp/opt/frontend/
             /tmp/opt/expectation.json

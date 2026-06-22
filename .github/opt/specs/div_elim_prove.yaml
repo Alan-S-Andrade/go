@@ -52,6 +52,18 @@ validation:
       - IDIVQ
       - DIVQ
       - DIVL
+    # OPTIONAL: ideal/expected reduction of the targeted instructions in the real
+    # benchmark binaries, consumed by .github/opt/scripts/asm_instruction_delta.py
+    # (run in opt-benchmark.yml). Each entry is the optimization author's estimate
+    # of how many of that instruction class should be removed; `count` = absolute
+    # (aggregate across measured binaries), `pct` = percent of the baseline count.
+    # If omitted, the script defaults the ideal to FULL elimination (baseline count)
+    # and reports the measured actual reduction, flagging the default in its output.
+    # expected_reductions:
+    #   - pattern: DIVL
+    #     count: 0      # e.g. expect this many removed
+    #   - pattern: IDIVQ
+    #     pct: 100      # e.g. expect 100% of baseline occurrences removed
     fixture_path: /tmp/opt/div_elim_case.go
     fixture_prompt: >
       Write a Go file (package opt) with functions where unsigned division or

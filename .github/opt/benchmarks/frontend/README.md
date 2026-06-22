@@ -110,13 +110,23 @@ profile_variant.sh      build sched_perf/apiserver/etcd with ONE compiler varian
                         $REPORT_ROOT/<bench>/<variant>/perf_stat.txt
 ```
 
+In addition to the PMU verdict, `opt-benchmark.yml` runs
+`../../scripts/asm_instruction_delta.py`, which disassembles the baseline and patched
+benchmark binaries with `go tool objdump` and counts the optimization's *targeted*
+instructions (the spec's `optimization_firing.forbidden_patterns`). It reports, per
+instruction class, the **actual** reduction (`baseline − patched`) versus the
+**expected/ideal** reduction (the spec's optional `optimization_firing.expected_reductions`,
+defaulting to full elimination), plus the delta and an `any_regression` flag if a
+targeted instruction class grew. This is assembly-level evidence that the optimization
+actually fired in the real binaries, complementing the PMU measurement.
+
 For etcd specifically, `profile_variant.sh` rebuilds the etcd **server** from source
 with the variant's compiler, launches it single-node, drives a high-concurrency
 `benchmark put` write phase followed by a `benchmark range` read phase, and attaches
 `perf stat` to the **server PID** for a fixed window (tunable via `ETCD_CONNS`,
 `ETCD_CLIENTS`, `ETCD_TOTAL`, `ETCD_VALSIZE`, `ETCD_WINDOW`).
 
-The workflow runs `profile_variant.sh` once for `baseline` and once for `patched`,
+The pipeline runs `profile_variant.sh` once for `baseline` and once for `patched`,
 scores each workload with `../../scripts/frontend_tiered_score.py`, then merges
 HotelReservation + scheduler_perf + apiserver + etcd with
 `../../scripts/aggregate_frontend_scores.py` into a single aggregate
@@ -124,7 +134,18 @@ HotelReservation + scheduler_perf + apiserver + etcd with
 consume). The aggregate is the **geometric mean of each metric's per-workload ratio**
 (`patched/baseline` oriented so higher = better), converted back to an
 `improvement_pct` and fed through the same IPC-led tiered scoring. The aggregate is
-forced to **REJECT** if any single workload regresses. Frontend-benchmark failures are
-non-fatal: the aggregate degrades to whatever workloads succeeded (HotelReservation-only
-in the worst case).
+forced to **REJECT** if any single workload regresses.
+
+**Suite-coverage gate.** The pipeline declares all four workloads as *expected*
+(`opt-benchmark.yml` passes `--expected <name>` for each plus `--require-coverage`,
+gated by `REQUIRE_FULL_SUITE`, default `true`). If any expected workload fails to
+build/provision/profile it is reported in `missing_workloads` / `coverage_complete`,
+and the aggregate verdict is **forced to REJECT** (`incomplete_coverage: true`) — so an
+optimization can never be ACCEPTED having only been measured on a subset (e.g.
+HotelReservation alone). The orchestrator treats incomplete coverage as an
+infrastructure gap and **ESCALATEs** (unless another signal already REJECTs), so a
+maintainer re-runs once the workload is fixed rather than silently accepting a partial
+result. Set `REQUIRE_FULL_SUITE=false` to restore the old graceful-degrade behavior,
+where missing workloads are simply dropped and the aggregate falls back to whatever ran
+(HotelReservation-only in the worst case).
 

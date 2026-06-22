@@ -27,9 +27,18 @@ Aggregation rules
 * Safety override: if ANY individual workload's verdict is ``REJECT`` (e.g. a
   clear IPC regression on one workload that the mean would otherwise mask), the
   aggregate verdict is forced to ``REJECT``.
-* Degrades gracefully: with a single input (HotelReservation only) the aggregate
-  equals that workload's score, so a frontend-benchmark provisioning/build
-  failure never changes today's behavior.
+* Coverage gate: the pipeline declares the workloads it *expects* to run with
+  ``--expected NAME`` (repeatable). Whatever is missing from the actual
+  ``--score`` inputs is reported as ``missing_workloads`` and the aggregate is
+  marked ``coverage_complete: false``. With ``--require-coverage`` an incomplete
+  suite forces the verdict to ``REJECT`` — so an optimization can never be
+  ACCEPTED having only been measured on a subset (e.g. HotelReservation alone
+  because the Kubernetes/etcd workloads failed to provision). The REJECT reason
+  is explicitly tagged as a *coverage* failure (``incomplete_coverage: true``),
+  distinct from a measured performance regression, so the orchestrator can tell
+  an infra/provisioning gap from a real slowdown.
+* Without ``--require-coverage`` it degrades gracefully: with a single input
+  (HotelReservation only) the aggregate equals that workload's score.
 
 Usage
 -----
@@ -97,7 +106,9 @@ def _metric_ratios(score: dict) -> dict[str, float]:
 
 
 def aggregate(named_scores: list[tuple[str, dict]], spec: str,
-              cfg: dict | None = None) -> tuple[dict, list[dict]]:
+              cfg: dict | None = None,
+              expected: list[str] | None = None,
+              require_coverage: bool = False) -> tuple[dict, list[dict]]:
     cfg = {**fts.DEFAULTS, **(cfg or {})}
     clamp = float(cfg["clamp_pct"])
 
@@ -171,6 +182,33 @@ def aggregate(named_scores: list[tuple[str, dict]], spec: str,
                   f"{', '.join(reject_names)} individually regressed (REJECT); "
                   f"rejecting to avoid masking a per-workload regression.")
 
+    # Coverage gate: compare the workloads that actually produced a score against
+    # the suite the pipeline expected. A missing workload means we could not
+    # measure the patch on part of the suite (build/provision/perf failure).
+    present_workloads = [n for n, _ in named_scores]
+    expected_workloads = list(expected) if expected else list(present_workloads)
+    missing_workloads = [w for w in expected_workloads if w not in present_workloads]
+    coverage_complete = not missing_workloads
+    incomplete_coverage = False
+    if require_coverage and missing_workloads:
+        incomplete_coverage = True
+        if verdict != "REJECT":
+            verdict = "REJECT"
+            reason = (
+                "Incomplete suite coverage: the patched compiler was not measured "
+                f"on {', '.join(missing_workloads)} (expected "
+                f"{len(expected_workloads)} workloads, got {len(present_workloads)}: "
+                f"{', '.join(present_workloads) or 'none'}). Refusing to certify an "
+                "optimization across a partial suite; rejecting until every expected "
+                "workload runs. NOTE: this is a coverage/provisioning failure, not a "
+                "measured performance regression."
+            )
+        else:
+            reason = (
+                f"{reason} Additionally, suite coverage is incomplete: missing "
+                f"{', '.join(missing_workloads)}."
+            )
+
     payload = {
         "spec": spec,
         "aggregation": "geomean",
@@ -182,7 +220,11 @@ def aggregate(named_scores: list[tuple[str, dict]], spec: str,
         "metrics": results,
         "ipc_improvement_pct": round(ipc_imp, 4),
         "n_workloads": len(named_scores),
-        "workloads": [n for n, _ in named_scores],
+        "workloads": present_workloads,
+        "expected_workloads": expected_workloads,
+        "missing_workloads": missing_workloads,
+        "coverage_complete": coverage_complete,
+        "incomplete_coverage": incomplete_coverage,
         "per_benchmark": per_bench,
     }
     return payload, per_bench
@@ -193,6 +235,12 @@ def render_markdown(payload: dict) -> str:
     L.append(f"- **Spec**: `{payload['spec']}`")
     L.append(f"- **Workloads** ({payload['n_workloads']}): "
              f"{', '.join(payload['workloads']) or '(none)'}")
+    expected = payload.get("expected_workloads") or payload["workloads"]
+    missing = payload.get("missing_workloads") or []
+    cov_icon = "✅" if payload.get("coverage_complete", True) else "❌"
+    L.append(f"- **Suite coverage**: {cov_icon} {len(payload['workloads'])}/"
+             f"{len(expected)} expected"
+             + (f" — **missing: {', '.join(missing)}**" if missing else ""))
     L.append(f"- **Weighted frontend score**: **{payload['weighted_score']:+.3f}** "
              f"(positive = patched better)")
     L.append(f"- **IPC (T0) improvement**: **{payload['ipc_improvement_pct']:+.2f}%**")
@@ -221,6 +269,13 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Aggregate per-benchmark frontend scores.")
     ap.add_argument("--score", action="append", default=[], metavar="NAME=PATH",
                     help="a named per-benchmark frontend_tiered_score JSON (repeatable)")
+    ap.add_argument("--expected", action="append", default=[], metavar="NAME",
+                    help="name of a workload the suite is EXPECTED to measure "
+                         "(repeatable). Any expected workload absent from --score "
+                         "is reported as missing coverage.")
+    ap.add_argument("--require-coverage", action="store_true",
+                    help="force the aggregate verdict to REJECT when any --expected "
+                         "workload is missing (so a partial suite can never ACCEPT).")
     ap.add_argument("--spec", default="unknown", help="optimization spec name/id")
     ap.add_argument("--json", help="write aggregate score JSON here")
     ap.add_argument("--benchmarks-json", help="write the per-benchmark summary list here")
@@ -241,9 +296,32 @@ def main(argv: list[str] | None = None) -> int:
 
     if not named_scores:
         print("no per-benchmark scores available to aggregate", file=sys.stderr)
+        # With coverage enforcement and a declared expectation, "nothing measured"
+        # is itself a hard REJECT — emit a minimal payload so downstream gates see it.
+        if args.require_coverage and args.expected:
+            payload = {
+                "spec": args.spec, "aggregation": "geomean", "weighted_score": 0.0,
+                "verdict": "REJECT",
+                "reason": ("Incomplete suite coverage: no workload produced a score "
+                           f"(expected {', '.join(args.expected)}). This is a "
+                           "coverage/provisioning failure, not a measured regression."),
+                "tier_scores": {}, "tier_weights": {}, "metrics": [],
+                "ipc_improvement_pct": 0.0, "n_workloads": 0, "workloads": [],
+                "expected_workloads": list(args.expected),
+                "missing_workloads": list(args.expected),
+                "coverage_complete": False, "incomplete_coverage": True,
+                "per_benchmark": [],
+            }
+            if args.json:
+                json.dump(payload, open(args.json, "w"), indent=2)
+            if args.output:
+                open(args.output, "w").write(render_markdown(payload))
+            return 2
         return 0
 
-    payload, per_bench = aggregate(named_scores, spec=args.spec)
+    payload, per_bench = aggregate(named_scores, spec=args.spec,
+                                   expected=args.expected or None,
+                                   require_coverage=args.require_coverage)
 
     if args.json:
         json.dump(payload, open(args.json, "w"), indent=2)

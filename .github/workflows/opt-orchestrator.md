@@ -116,12 +116,14 @@ post-steps:
 You are the orchestrator of a multi-agent Go-compiler optimization pipeline. A
 **producer agent** implemented an SSA optimization from a spec; a deterministic
 **benchmark** then applied the patch on a real-PMU machine, built baseline + patched
-compilers, ran validation gates, and measured perf under load across several
-frontend-bound workloads: **HotelReservation** (DeathStarBench, under wrk2 load)
-plus the compiler-sensitive Kubernetes benchmarks **scheduler_perf** and
-**apiserver** (integration-test binaries rebuilt with the compiler under test). The
-live-cluster kube-burner / clusterloader2 workloads are intentionally excluded — they
-profile a prebuilt kind apiserver, not the compiler under test.
+compilers, ran validation gates, and measured perf under load across the full
+compiler-sensitive frontend suite: **HotelReservation** (DeathStarBench, under wrk2
+load) plus the Kubernetes/etcd benchmarks **scheduler_perf**, **apiserver** and
+**etcd** (integration-test binaries / the etcd server, all rebuilt with the compiler
+under test). The live-cluster kube-burner / clusterloader2 workloads are intentionally
+excluded — they profile a prebuilt kind apiserver, not the compiler under test. The
+pipeline EXPECTS all four to run; if any did not, that is reported as incomplete
+coverage (see `coverage` below).
 
 Your job: read the benchmark outcome and **decide the single next action**. You do
 **not** execute it — you write a `decision.json` file that a separate deterministic
@@ -155,17 +157,37 @@ Key fields in `status.json`:
   only then do you fall back to `frontend_score`.
 - `frontend_score` — the tiered frontend verdict (**fallback only**, used when
   `expectation.verdict == "NONE"`). This is now an **aggregate across all measured
-  workloads** (HotelReservation + scheduler_perf + apiserver), each scored
+  workloads** (HotelReservation + scheduler_perf + apiserver + etcd), each scored
   baseline-vs-patched and combined with equal weight per workload. Fields: `verdict`
   (`ACCEPT`/`NEUTRAL`/`REJECT`), `weighted_score` (positive = patched faster),
   `ipc_improvement_pct` (T0, the dominant signal), per-tier/per-metric detail, plus
-  `workloads` and `per_benchmark` (each workload's individual verdict/IPC). The
-  aggregate is forced to `REJECT` if **any single workload** regressed (so a
-  per-workload IPC regression is never masked by the mean). Work-normalized and
+  `workloads` and `per_benchmark` (each workload's individual verdict/IPC), and the
+  coverage fields `expected_workloads` / `missing_workloads` / `coverage_complete` /
+  `incomplete_coverage`. The aggregate is forced to `REJECT` if **any single workload**
+  regressed (so a per-workload IPC regression is never masked by the mean) **or** if
+  the suite coverage is incomplete (`incomplete_coverage == true`). Work-normalized and
   noise-banded, so it does **not** flag run-to-run jitter as a regression.
+- `coverage` — top-level suite-coverage summary: `expected` (the workloads the suite
+  must run), `measured` (the ones that actually produced a score), `missing`, and
+  `complete` (true only when nothing is missing). Use this to gate: a patch must never
+  be ACCEPTED on a partial suite.
 - `benchmarks` — convenience list mirroring `frontend_score.per_benchmark`: one
   entry per measured workload with its `name`, `verdict`, `ipc_improvement_pct`, and
   `weighted_score`. Quote the per-workload verdicts in your `issue_body`.
+- `asm_delta` — assembly-level evidence that the optimization actually fired in the
+  real binaries: `go tool objdump` is run on the baseline and patched
+  application/benchmark binaries and the spec's *targeted* instructions
+  (`optimization_firing.forbidden_patterns`, e.g. `IDIVQ`/`DIVL`, `JLE`/`JGE`,
+  `runtime.panicBounds`) are counted. Each `rows[*]` has `baseline_count`,
+  `patched_count`, `actual_removed` (the *seen* reduction), `expected_removed` (the
+  spec's ideal, from `expected_reductions` or the full-elimination default),
+  `delta`, `achievement_pct`, and `expected_source`. `any_regression: true` means a
+  targeted instruction class **grew** under the patch (the optimization emitted more
+  of an instruction it was meant to remove) — a strong signal the patch is wrong;
+  quote those rows. This is **diagnostic/reporting** context (not itself an
+  accept/reject gate): use it to corroborate or question the PMU verdict, e.g. an
+  `expectation`/`frontend_score` ACCEPT with `actual_removed == 0` on every targeted
+  instruction means nothing actually changed in the assembly — call that out.
 
 ## Step 2: Decide
 
@@ -184,7 +206,15 @@ Apply this policy:
 2. **Benchmark succeeded** (`ok == true`): the `expectation` gate is authoritative.
    - **REJECT** if a *blocking* correctness gate fails — `vet=FAIL`, `race=FAIL`, or
      `tests=FAIL`.
-   - Otherwise let `E = expectation.verdict`:
+   - **Incomplete suite coverage** — if `coverage.complete == false` (the patch was
+     not measured on every expected workload; `coverage.missing` lists which), you must
+     **never ACCEPT**: the optimization has not been evaluated across the full suite.
+     If any authoritative signal already says REJECT (a blocking gate, `expectation`,
+     or `frontend_score.verdict == "REJECT"`) → **REJECT**. Otherwise → **ESCALATE**,
+     explaining in `issue_body` that the suite was incomplete (quote `coverage.missing`)
+     and a maintainer should re-run after fixing the workload provisioning/build — this
+     is an infrastructure gap, not a defect in the patch.
+   - Otherwise (coverage complete) let `E = expectation.verdict`:
      - If `E == "ACCEPT"` → **ACCEPT**. The spec's declared expected gains were met;
        opt-act will open a PR against `main` from `head_sha`. Lead `issue_body`
        with the satisfied expectation `checks` and `reason`.
@@ -193,9 +223,10 @@ Apply this policy:
        the failing `checks` in `issue_body`.
      - If `E == "NONE"` (spec declared no expected gains) → fall back to
        `frontend_score`: **REJECT** if `frontend_score.verdict == "REJECT"`,
-       otherwise **ACCEPT** (treat `ACCEPT`/`NEUTRAL`, and a `null` score, as
-       acceptable — do **not** reject on jitter, on a `style` warning, or on a tiny
-       BCE-count wiggle).
+       otherwise **ACCEPT** (treat `ACCEPT`/`NEUTRAL` as acceptable — do **not** reject
+       on jitter, on a `style` warning, or on a tiny BCE-count wiggle). A `null`
+       `frontend_score` together with incomplete coverage is handled by the coverage
+       rule above (ESCALATE), so never ACCEPT on a `null` score.
    - Either way the result is terminal. ACCEPT additionally opens a PR; REJECT just
      files the report issue.
 
