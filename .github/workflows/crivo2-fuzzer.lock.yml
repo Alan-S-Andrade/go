@@ -1,4 +1,4 @@
-# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"cc142ae730b9d85e1def7e032140e02d46110351fb2bdf04d0abbd9ae8a532fe","body_hash":"14444555cf2b1ad9fb88911c4368680c3fd7c57e5c94a973ea87537c4880e2b6","compiler_version":"v0.77.5","agent_id":"copilot"}
+# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"75288c79cb1358c8420eb2338da7f2a4fdbba28e2c5e23b7901c715df11b3a42","body_hash":"14444555cf2b1ad9fb88911c4368680c3fd7c57e5c94a973ea87537c4880e2b6","compiler_version":"v0.77.5","agent_id":"copilot"}
 # gh-aw-manifest: {"version":1,"secrets":["COPILOT_GITHUB_TOKEN","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"34e114876b0b11c390a56381ad16ebd13914f8d5","version":"v4"},{"repo":"actions/checkout","sha":"de0fac2e4500dabe0009e67214ff5f5447ce83dd","version":"v6.0.2"},{"repo":"actions/download-artifact","sha":"3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c","version":"v8.0.1"},{"repo":"actions/download-artifact","sha":"d3f86a106a0bac45b974a628896c90dbdf5c8093","version":"v4"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e","version":"v6.4.0"},{"repo":"actions/upload-artifact","sha":"043fb46d1a93c77aae656e7c1c64a875d1fc6a0a","version":"v7.0.1"},{"repo":"actions/upload-artifact","sha":"ea165f8d65b6e75b540449e92b4886f43607fa02","version":"v4"},{"repo":"github/gh-aw-actions/setup","sha":"3ea13c02d765410340d533515cb31a7eef2baaf0","version":"v0.77.5"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.25.58"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.25.58"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.25.58"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.3.22"},{"image":"ghcr.io/github/github-mcp-server:v1.1.0"},{"image":"node:lts-alpine","digest":"sha256:2bdb65ed1dab192432bc31c95f94155ca5ad7fc1392fb7eb7526ab682fa5bf14","pinned_image":"node:lts-alpine@sha256:2bdb65ed1dab192432bc31c95f94155ca5ad7fc1392fb7eb7526ab682fa5bf14"}]}
 #    ___                   _   _      
 #   / _ \                 | | (_)     
@@ -196,20 +196,20 @@ jobs:
         run: |
           bash "${RUNNER_TEMP}/gh-aw/actions/create_prompt_first.sh"
           {
-          cat << 'GH_AW_PROMPT_2c9ce70ca0e5730d_EOF'
+          cat << 'GH_AW_PROMPT_52e401654075c9ab_EOF'
           <system>
-          GH_AW_PROMPT_2c9ce70ca0e5730d_EOF
+          GH_AW_PROMPT_52e401654075c9ab_EOF
           cat "${RUNNER_TEMP}/gh-aw/prompts/xpia.md"
           cat "${RUNNER_TEMP}/gh-aw/prompts/temp_folder_prompt.md"
           cat "${RUNNER_TEMP}/gh-aw/prompts/markdown.md"
           cat "${RUNNER_TEMP}/gh-aw/prompts/safe_outputs_prompt.md"
-          cat << 'GH_AW_PROMPT_2c9ce70ca0e5730d_EOF'
+          cat << 'GH_AW_PROMPT_52e401654075c9ab_EOF'
           <safe-output-tools>
           Tools: missing_tool, missing_data, noop
           </safe-output-tools>
-          GH_AW_PROMPT_2c9ce70ca0e5730d_EOF
+          GH_AW_PROMPT_52e401654075c9ab_EOF
           cat "${RUNNER_TEMP}/gh-aw/prompts/mcp_cli_tools_prompt.md"
-          cat << 'GH_AW_PROMPT_2c9ce70ca0e5730d_EOF'
+          cat << 'GH_AW_PROMPT_52e401654075c9ab_EOF'
           <github-context>
           The following GitHub context information is available for this workflow:
           {{#if github.actor}}
@@ -238,12 +238,12 @@ jobs:
           {{/if}}
           </github-context>
           
-          GH_AW_PROMPT_2c9ce70ca0e5730d_EOF
+          GH_AW_PROMPT_52e401654075c9ab_EOF
           cat "${RUNNER_TEMP}/gh-aw/prompts/github_mcp_tools_with_safeoutputs_prompt.md"
-          cat << 'GH_AW_PROMPT_2c9ce70ca0e5730d_EOF'
+          cat << 'GH_AW_PROMPT_52e401654075c9ab_EOF'
           </system>
           {{#runtime-import .github/workflows/crivo2-fuzzer.md}}
-          GH_AW_PROMPT_2c9ce70ca0e5730d_EOF
+          GH_AW_PROMPT_52e401654075c9ab_EOF
           } > "$GH_AW_PROMPT"
       - name: Interpolate variables and render templates
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -394,7 +394,7 @@ jobs:
           DL_OUTCOME: ${{ steps.dl.outcome }}
         id: prep
         name: Apply patch, load state, build baseline + patched Go
-        run: "set -uo pipefail\nmkdir -p /tmp/crivo2 /tmp/crivo2/fuzz/corpus\necho \"skip\" > /tmp/crivo2/fuzz_phase.txt\n\n# Propagate loop/spec state to the benchmark via the passthrough artifact.\nif [ -f /tmp/crivo2-patch/state.env ]; then\n  cat /tmp/crivo2-patch/state.env >> \"$GITHUB_ENV\"\n  echo \"--- state.env ---\"; cat /tmp/crivo2-patch/state.env\nfi\n\n# No patch / empty patch -> nothing to fuzz; let the benchmark report it.\nif [ \"$DL_OUTCOME\" != \"success\" ] || [ ! -s /tmp/crivo2-patch/patch.diff ]; then\n  echo \"No usable crivo2-patch — skipping fuzz, passing through.\"\n  echo \"no_patch\" > /tmp/crivo2/fuzz_phase.txt\n  echo \"prep_ok=false\" >> \"$GITHUB_OUTPUT\"\n  exit 0\nfi\ncp /tmp/crivo2-patch/patch.diff /tmp/crivo2/patch.diff\n\ncd \"$GITHUB_WORKSPACE\"\nif ! git apply --whitespace=nowarn /tmp/crivo2/patch.diff 2> /tmp/crivo2/apply_err.txt; then\n  echo \"git apply failed — skipping fuzz, the benchmark will report the apply failure.\"\n  cat /tmp/crivo2/apply_err.txt\n  echo \"apply\" > /tmp/crivo2/fuzz_phase.txt\n  echo \"prep_ok=false\" >> \"$GITHUB_OUTPUT\"\n  exit 0\nfi\necho \"Patch applied.\"\n\n# Bootstrap Go for make.bash (ubuntu-latest ships a usable Go).\nif ! command -v go >/dev/null 2>&1; then\n  echo \"No bootstrap Go on the runner.\"; echo \"bootstrap\" > /tmp/crivo2/fuzz_phase.txt\n  echo \"prep_ok=false\" >> \"$GITHUB_OUTPUT\"; exit 0\nfi\nexport GOROOT_BOOTSTRAP=\"$(go env GOROOT)\"\necho \"Bootstrap Go: $(go version)  (GOROOT_BOOTSTRAP=$GOROOT_BOOTSTRAP)\"\n\necho \"=== Building BASELINE Go (clean clone, no patch) ===\"\nrm -rf /tmp/go2-baseline\ngit -C \"$GITHUB_WORKSPACE\" stash -q || true\ngit clone -q \"$GITHUB_WORKSPACE\" /tmp/go2-baseline\ngit -C \"$GITHUB_WORKSPACE\" stash pop -q || true\nif ! ( cd /tmp/go2-baseline/src && GOROOT_BOOTSTRAP=\"$GOROOT_BOOTSTRAP\" ./make.bash > /tmp/crivo2/baseline-make.log 2>&1 ); then\n  echo \"Baseline build failed (unexpected) — skipping fuzz.\"; tail -20 /tmp/crivo2/baseline-make.log\n  echo \"baseline_build\" > /tmp/crivo2/fuzz_phase.txt\n  echo \"prep_ok=false\" >> \"$GITHUB_OUTPUT\"; exit 0\nfi\necho \"Baseline: $(/tmp/go2-baseline/bin/go version)\"\n\necho \"=== Building PATCHED Go ===\"\nif ! ( cd \"$GITHUB_WORKSPACE/src\" && GOROOT_BOOTSTRAP=\"$GOROOT_BOOTSTRAP\" ./make.bash > /tmp/crivo2/patched-make.log 2>&1 ); then\n  echo \"PATCHED build FAILED — the benchmark will report failed_phase=build.\"; tail -30 /tmp/crivo2/patched-make.log\n  echo \"patched_build\" > /tmp/crivo2/fuzz_phase.txt\n  echo \"prep_ok=false\" >> \"$GITHUB_OUTPUT\"; exit 0\nfi\necho \"Patched: $(\"$GITHUB_WORKSPACE/bin/go\" version)\"\n\n# Pre-seed the corpus with random generated programs; the agent appends its\n# own adversarial cases into the same dir before the harness runs.\npython3 .github/crivo/fuzz/gen_random_go.py \\\n  --out /tmp/crivo2/fuzz/corpus --count 300 --start-seed 1 || true\n\necho \"BASELINE_GO=/tmp/go2-baseline/bin/go\" >> \"$GITHUB_ENV\"\necho \"PATCHED_GO=$GITHUB_WORKSPACE/bin/go\"  >> \"$GITHUB_ENV\"\necho \"none\" > /tmp/crivo2/fuzz_phase.txt\necho \"prep_ok=true\" >> \"$GITHUB_OUTPUT\"\necho \"✅ Baseline + patched compilers ready; 300 random programs seeded.\"\n"
+        run: "set -uo pipefail\nmkdir -p /tmp/crivo2 /tmp/crivo2/fuzz/corpus\necho \"skip\" > /tmp/crivo2/fuzz_phase.txt\n\n# Propagate loop/spec state to the benchmark via the passthrough artifact.\nif [ -f /tmp/crivo2-patch/state.env ]; then\n  cat /tmp/crivo2-patch/state.env >> \"$GITHUB_ENV\"\n  echo \"--- state.env ---\"; cat /tmp/crivo2-patch/state.env\nfi\n\n# No patch / empty patch -> nothing to fuzz; let the benchmark report it.\nif [ \"$DL_OUTCOME\" != \"success\" ] || [ ! -s /tmp/crivo2-patch/patch.diff ]; then\n  echo \"No usable crivo2-patch — skipping fuzz, passing through.\"\n  echo \"no_patch\" > /tmp/crivo2/fuzz_phase.txt\n  echo \"prep_ok=false\" >> \"$GITHUB_OUTPUT\"\n  exit 0\nfi\ncp /tmp/crivo2-patch/patch.diff /tmp/crivo2/patch.diff\n\n# Validate the patch applies cleanly against the producer SHA (in the\n# workspace) WITHOUT modifying the workspace — gh-aw injects its own\n# `Checkout repository` step AFTER these pre-steps, which would wipe any\n# in-workspace build. We therefore build both toolchains in /tmp from clean\n# clones and never depend on the workspace surviving.\ncd \"$GITHUB_WORKSPACE\"\nif ! git apply --check --whitespace=nowarn /tmp/crivo2/patch.diff 2> /tmp/crivo2/apply_err.txt; then\n  echo \"git apply failed — skipping fuzz, the benchmark will report the apply failure.\"\n  cat /tmp/crivo2/apply_err.txt\n  echo \"apply\" > /tmp/crivo2/fuzz_phase.txt\n  echo \"prep_ok=false\" >> \"$GITHUB_OUTPUT\"\n  exit 0\nfi\necho \"Patch applies cleanly.\"\n\n# Stash the fuzz tooling into /tmp so the post-step harness does not depend\n# on the (re-checked-out) workspace either.\nmkdir -p /tmp/crivo2/fuzz/scripts\ncp .github/crivo/fuzz/gen_random_go.py /tmp/crivo2/fuzz/scripts/\ncp .github/crivo/fuzz/diff_harness.sh  /tmp/crivo2/fuzz/scripts/\nchmod +x /tmp/crivo2/fuzz/scripts/diff_harness.sh\n\n# Bootstrap Go for make.bash (ubuntu-latest ships a usable Go).\nif ! command -v go >/dev/null 2>&1; then\n  echo \"No bootstrap Go on the runner.\"; echo \"bootstrap\" > /tmp/crivo2/fuzz_phase.txt\n  echo \"prep_ok=false\" >> \"$GITHUB_OUTPUT\"; exit 0\nfi\nexport GOROOT_BOOTSTRAP=\"$(go env GOROOT)\"\necho \"Bootstrap Go: $(go version)  (GOROOT_BOOTSTRAP=$GOROOT_BOOTSTRAP)\"\n\necho \"=== Building BASELINE Go (clean clone, no patch) ===\"\nrm -rf /tmp/go2-baseline\ngit clone -q \"$GITHUB_WORKSPACE\" /tmp/go2-baseline\nif ! ( cd /tmp/go2-baseline/src && GOROOT_BOOTSTRAP=\"$GOROOT_BOOTSTRAP\" ./make.bash > /tmp/crivo2/baseline-make.log 2>&1 ); then\n  echo \"Baseline build failed (unexpected) — skipping fuzz.\"; tail -20 /tmp/crivo2/baseline-make.log\n  echo \"baseline_build\" > /tmp/crivo2/fuzz_phase.txt\n  echo \"prep_ok=false\" >> \"$GITHUB_OUTPUT\"; exit 0\nfi\necho \"Baseline: $(/tmp/go2-baseline/bin/go version)\"\n\necho \"=== Building PATCHED Go (clean clone + patch) ===\"\nrm -rf /tmp/go2-patched\ngit clone -q \"$GITHUB_WORKSPACE\" /tmp/go2-patched\nif ! ( cd /tmp/go2-patched && git apply --whitespace=nowarn /tmp/crivo2/patch.diff ); then\n  echo \"git apply failed in the patched clone (unexpected after --check).\"\n  echo \"apply\" > /tmp/crivo2/fuzz_phase.txt\n  echo \"prep_ok=false\" >> \"$GITHUB_OUTPUT\"; exit 0\nfi\nif ! ( cd /tmp/go2-patched/src && GOROOT_BOOTSTRAP=\"$GOROOT_BOOTSTRAP\" ./make.bash > /tmp/crivo2/patched-make.log 2>&1 ); then\n  echo \"PATCHED build FAILED — the benchmark will report failed_phase=build.\"; tail -30 /tmp/crivo2/patched-make.log\n  echo \"patched_build\" > /tmp/crivo2/fuzz_phase.txt\n  echo \"prep_ok=false\" >> \"$GITHUB_OUTPUT\"; exit 0\nfi\necho \"Patched: $(/tmp/go2-patched/bin/go version)\"\n\n# Pre-seed the corpus with random generated programs; the agent appends its\n# own adversarial cases into the same dir before the harness runs.\npython3 /tmp/crivo2/fuzz/scripts/gen_random_go.py \\\n  --out /tmp/crivo2/fuzz/corpus --count 300 --start-seed 1 || true\n\necho \"BASELINE_GO=/tmp/go2-baseline/bin/go\" >> \"$GITHUB_ENV\"\necho \"PATCHED_GO=/tmp/go2-patched/bin/go\"   >> \"$GITHUB_ENV\"\necho \"none\" > /tmp/crivo2/fuzz_phase.txt\necho \"prep_ok=true\" >> \"$GITHUB_OUTPUT\"\necho \"✅ Baseline + patched compilers ready; 300 random programs seeded.\"\n"
 
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -477,9 +477,9 @@ jobs:
           mkdir -p /tmp/gh-aw/safeoutputs
           mkdir -p /tmp/gh-aw/mcp-logs/safeoutputs
           mkdir -p "${RUNNER_TEMP}/gh-aw/safeoutputs/upload-artifacts"
-          cat > "${RUNNER_TEMP}/gh-aw/safeoutputs/config.json" << 'GH_AW_SAFE_OUTPUTS_CONFIG_0d9a00b5deff56dc_EOF'
+          cat > "${RUNNER_TEMP}/gh-aw/safeoutputs/config.json" << 'GH_AW_SAFE_OUTPUTS_CONFIG_299776eb374a92bd_EOF'
           {"create_report_incomplete_issue":{},"missing_data":{},"missing_tool":{},"noop":{"max":1,"report-as-issue":"true"},"report_incomplete":{},"upload_artifact":{"max-size-bytes":104857600,"max-uploads":1}}
-          GH_AW_SAFE_OUTPUTS_CONFIG_0d9a00b5deff56dc_EOF
+          GH_AW_SAFE_OUTPUTS_CONFIG_299776eb374a92bd_EOF
       - name: Generate Safe Outputs Tools
         env:
           GH_AW_TOOLS_META_JSON: |
@@ -649,7 +649,7 @@ jobs:
           
           mkdir -p /home/runner/.copilot
           GH_AW_NODE=$(which node 2>/dev/null || command -v node 2>/dev/null || echo node)
-          cat << GH_AW_MCP_CONFIG_9f5f20558ba95e47_EOF | "$GH_AW_NODE" "${RUNNER_TEMP}/gh-aw/actions/start_mcp_gateway.cjs"
+          cat << GH_AW_MCP_CONFIG_135d3d8487176820_EOF | "$GH_AW_NODE" "${RUNNER_TEMP}/gh-aw/actions/start_mcp_gateway.cjs"
           {
             "mcpServers": {
               "github": {
@@ -690,7 +690,7 @@ jobs:
               "payloadDir": "${MCP_GATEWAY_PAYLOAD_DIR}"
             }
           }
-          GH_AW_MCP_CONFIG_9f5f20558ba95e47_EOF
+          GH_AW_MCP_CONFIG_135d3d8487176820_EOF
       - name: Mount MCP servers as CLIs
         id: mount-mcp-clis
         continue-on-error: true
@@ -915,7 +915,7 @@ jobs:
           PREP_OK: ${{ steps.prep.outputs.prep_ok }}
         if: always()
         name: Run differential fuzz harness
-        run: "set -uo pipefail\nmkdir -p /tmp/crivo2\nif [ \"${PREP_OK:-false}\" != \"true\" ]; then\n  PHASE=\"$(cat /tmp/crivo2/fuzz_phase.txt 2>/dev/null || echo skip)\"\n  echo \"Prep did not complete (phase=$PHASE) — emitting non-break fuzz_status and passing through.\"\n  python3 - \"$PHASE\" <<'PY'\nimport json, sys\njson.dump({\"broken\": False, \"kind\": \"skipped\", \"file\": \"\",\n           \"tested\": 0, \"detail\": \"fuzz skipped at phase: %s\" % sys.argv[1]},\n          open('/tmp/crivo2/fuzz_status.json', 'w'), indent=2)\nPY\n  cat /tmp/crivo2/fuzz_status.json\n  exit 0\nfi\n\n# Count what the agent + generator produced, then differentially test.\necho \"Corpus programs: $(ls /tmp/crivo2/fuzz/corpus/*.go 2>/dev/null | wc -l)\"\nBASELINE_GO=\"${BASELINE_GO}\" PATCHED_GO=\"${PATCHED_GO}\" \\\n  CORPUS_DIR=/tmp/crivo2/fuzz/corpus OUT_DIR=/tmp/crivo2 \\\n  COMPILE_TIMEOUT=120 RUN_TIMEOUT=30 MAX_PROGS=0 \\\n  bash \"$GITHUB_WORKSPACE/.github/crivo/fuzz/diff_harness.sh\" || true\n\nif [ ! -s /tmp/crivo2/fuzz_status.json ]; then\n  echo '{\"broken\": false, \"kind\": \"harness_error\", \"file\": \"\", \"tested\": 0, \"detail\": \"harness produced no status\"}' > /tmp/crivo2/fuzz_status.json\nfi\necho \"=== fuzz_status.json ===\"; cat /tmp/crivo2/fuzz_status.json\n"
+        run: "set -uo pipefail\nmkdir -p /tmp/crivo2\nif [ \"${PREP_OK:-false}\" != \"true\" ]; then\n  PHASE=\"$(cat /tmp/crivo2/fuzz_phase.txt 2>/dev/null || echo skip)\"\n  echo \"Prep did not complete (phase=$PHASE) — emitting non-break fuzz_status and passing through.\"\n  python3 - \"$PHASE\" <<'PY'\nimport json, sys\njson.dump({\"broken\": False, \"kind\": \"skipped\", \"file\": \"\",\n           \"tested\": 0, \"detail\": \"fuzz skipped at phase: %s\" % sys.argv[1]},\n          open('/tmp/crivo2/fuzz_status.json', 'w'), indent=2)\nPY\n  cat /tmp/crivo2/fuzz_status.json\n  exit 0\nfi\n\n# Count what the agent + generator produced, then differentially test.\necho \"Corpus programs: $(ls /tmp/crivo2/fuzz/corpus/*.go 2>/dev/null | wc -l)\"\nBASELINE_GO=\"${BASELINE_GO}\" PATCHED_GO=\"${PATCHED_GO}\" \\\n  CORPUS_DIR=/tmp/crivo2/fuzz/corpus OUT_DIR=/tmp/crivo2 \\\n  COMPILE_TIMEOUT=120 RUN_TIMEOUT=30 MAX_PROGS=0 \\\n  bash /tmp/crivo2/fuzz/scripts/diff_harness.sh || true\n\nif [ ! -s /tmp/crivo2/fuzz_status.json ]; then\n  echo '{\"broken\": false, \"kind\": \"harness_error\", \"file\": \"\", \"tested\": 0, \"detail\": \"harness produced no status\"}' > /tmp/crivo2/fuzz_status.json\nfi\necho \"=== fuzz_status.json ===\"; cat /tmp/crivo2/fuzz_status.json\n"
       - if: always()
         name: Assemble crivo2-patch passthrough (+ fuzz verdict)
         run: "set -uo pipefail\nOUT=/tmp/crivo2-out\nmkdir -p \"$OUT\"\n# Pass the producer's patch + state through UNCHANGED so the benchmark applies\n# exactly what was fuzzed.\ncp /tmp/crivo2-patch/patch.diff \"$OUT/patch.diff\"   2>/dev/null || : > \"$OUT/patch.diff\"\ncp /tmp/crivo2-patch/state.env \"$OUT/state.env\"     2>/dev/null || true\ncp /tmp/crivo2/fuzz_status.json \"$OUT/fuzz_status.json\" 2>/dev/null || true\nif [ -d /tmp/crivo2/fuzz_repro ]; then\n  mkdir -p \"$OUT/fuzz_repro\"\n  cp -r /tmp/crivo2/fuzz_repro/* \"$OUT/fuzz_repro/\" 2>/dev/null || true\nfi\necho \"=== passthrough artifact contents ===\"; find \"$OUT\" -type f | sed 's,^,  ,'\n"

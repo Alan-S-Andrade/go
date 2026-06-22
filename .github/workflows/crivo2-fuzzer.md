@@ -71,15 +71,27 @@ pre-steps:
       fi
       cp /tmp/crivo2-patch/patch.diff /tmp/crivo2/patch.diff
 
+      # Validate the patch applies cleanly against the producer SHA (in the
+      # workspace) WITHOUT modifying the workspace — gh-aw injects its own
+      # `Checkout repository` step AFTER these pre-steps, which would wipe any
+      # in-workspace build. We therefore build both toolchains in /tmp from clean
+      # clones and never depend on the workspace surviving.
       cd "$GITHUB_WORKSPACE"
-      if ! git apply --whitespace=nowarn /tmp/crivo2/patch.diff 2> /tmp/crivo2/apply_err.txt; then
+      if ! git apply --check --whitespace=nowarn /tmp/crivo2/patch.diff 2> /tmp/crivo2/apply_err.txt; then
         echo "git apply failed — skipping fuzz, the benchmark will report the apply failure."
         cat /tmp/crivo2/apply_err.txt
         echo "apply" > /tmp/crivo2/fuzz_phase.txt
         echo "prep_ok=false" >> "$GITHUB_OUTPUT"
         exit 0
       fi
-      echo "Patch applied."
+      echo "Patch applies cleanly."
+
+      # Stash the fuzz tooling into /tmp so the post-step harness does not depend
+      # on the (re-checked-out) workspace either.
+      mkdir -p /tmp/crivo2/fuzz/scripts
+      cp .github/crivo/fuzz/gen_random_go.py /tmp/crivo2/fuzz/scripts/
+      cp .github/crivo/fuzz/diff_harness.sh  /tmp/crivo2/fuzz/scripts/
+      chmod +x /tmp/crivo2/fuzz/scripts/diff_harness.sh
 
       # Bootstrap Go for make.bash (ubuntu-latest ships a usable Go).
       if ! command -v go >/dev/null 2>&1; then
@@ -91,9 +103,7 @@ pre-steps:
 
       echo "=== Building BASELINE Go (clean clone, no patch) ==="
       rm -rf /tmp/go2-baseline
-      git -C "$GITHUB_WORKSPACE" stash -q || true
       git clone -q "$GITHUB_WORKSPACE" /tmp/go2-baseline
-      git -C "$GITHUB_WORKSPACE" stash pop -q || true
       if ! ( cd /tmp/go2-baseline/src && GOROOT_BOOTSTRAP="$GOROOT_BOOTSTRAP" ./make.bash > /tmp/crivo2/baseline-make.log 2>&1 ); then
         echo "Baseline build failed (unexpected) — skipping fuzz."; tail -20 /tmp/crivo2/baseline-make.log
         echo "baseline_build" > /tmp/crivo2/fuzz_phase.txt
@@ -101,21 +111,28 @@ pre-steps:
       fi
       echo "Baseline: $(/tmp/go2-baseline/bin/go version)"
 
-      echo "=== Building PATCHED Go ==="
-      if ! ( cd "$GITHUB_WORKSPACE/src" && GOROOT_BOOTSTRAP="$GOROOT_BOOTSTRAP" ./make.bash > /tmp/crivo2/patched-make.log 2>&1 ); then
+      echo "=== Building PATCHED Go (clean clone + patch) ==="
+      rm -rf /tmp/go2-patched
+      git clone -q "$GITHUB_WORKSPACE" /tmp/go2-patched
+      if ! ( cd /tmp/go2-patched && git apply --whitespace=nowarn /tmp/crivo2/patch.diff ); then
+        echo "git apply failed in the patched clone (unexpected after --check)."
+        echo "apply" > /tmp/crivo2/fuzz_phase.txt
+        echo "prep_ok=false" >> "$GITHUB_OUTPUT"; exit 0
+      fi
+      if ! ( cd /tmp/go2-patched/src && GOROOT_BOOTSTRAP="$GOROOT_BOOTSTRAP" ./make.bash > /tmp/crivo2/patched-make.log 2>&1 ); then
         echo "PATCHED build FAILED — the benchmark will report failed_phase=build."; tail -30 /tmp/crivo2/patched-make.log
         echo "patched_build" > /tmp/crivo2/fuzz_phase.txt
         echo "prep_ok=false" >> "$GITHUB_OUTPUT"; exit 0
       fi
-      echo "Patched: $("$GITHUB_WORKSPACE/bin/go" version)"
+      echo "Patched: $(/tmp/go2-patched/bin/go version)"
 
       # Pre-seed the corpus with random generated programs; the agent appends its
       # own adversarial cases into the same dir before the harness runs.
-      python3 .github/crivo/fuzz/gen_random_go.py \
+      python3 /tmp/crivo2/fuzz/scripts/gen_random_go.py \
         --out /tmp/crivo2/fuzz/corpus --count 300 --start-seed 1 || true
 
       echo "BASELINE_GO=/tmp/go2-baseline/bin/go" >> "$GITHUB_ENV"
-      echo "PATCHED_GO=$GITHUB_WORKSPACE/bin/go"  >> "$GITHUB_ENV"
+      echo "PATCHED_GO=/tmp/go2-patched/bin/go"   >> "$GITHUB_ENV"
       echo "none" > /tmp/crivo2/fuzz_phase.txt
       echo "prep_ok=true" >> "$GITHUB_OUTPUT"
       echo "✅ Baseline + patched compilers ready; 300 random programs seeded."
@@ -145,7 +162,7 @@ post-steps:
       BASELINE_GO="${BASELINE_GO}" PATCHED_GO="${PATCHED_GO}" \
         CORPUS_DIR=/tmp/crivo2/fuzz/corpus OUT_DIR=/tmp/crivo2 \
         COMPILE_TIMEOUT=120 RUN_TIMEOUT=30 MAX_PROGS=0 \
-        bash "$GITHUB_WORKSPACE/.github/crivo/fuzz/diff_harness.sh" || true
+        bash /tmp/crivo2/fuzz/scripts/diff_harness.sh || true
 
       if [ ! -s /tmp/crivo2/fuzz_status.json ]; then
         echo '{"broken": false, "kind": "harness_error", "file": "", "tested": 0, "detail": "harness produced no status"}' > /tmp/crivo2/fuzz_status.json
