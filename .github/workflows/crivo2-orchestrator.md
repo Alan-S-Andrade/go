@@ -2,10 +2,23 @@
 name: Crivo2 Orchestrator
 description: Orchestrator agent of the Crivo2 multi-agent pipeline. Runs on completion of the Crivo2 Benchmark, reads the machine-readable status.json + perf report, and decides the next action (RETRY the producer with a distilled error, ACCEPT, REJECT, or ESCALATE). Writes a decision.json that the deterministic crivo2-act workflow executes.
 on:
-  workflow_run:
-    workflows: ["Crivo2 Benchmark"]
-    types: [completed]
-    branches: [main]
+  # Dispatched by crivo2-benchmark.yml at the end of its run (workflow_dispatch,
+  # not workflow_run on the Benchmark). The chain producer -> fuzzer -> benchmark ->
+  # orchestrator -> act is 4 workflow_run hops, and GitHub only auto-triggers ~3, so
+  # the final act run was silently dropped. The benchmark dispatches us instead;
+  # workflow_dispatch is exempt from the GITHUB_TOKEN recursion guard, so our
+  # completion still emits the workflow_run that drives crivo2-act.
+  workflow_dispatch:
+    inputs:
+      bench_run_id:
+        description: "Crivo2 Benchmark run ID that holds the crivo2-results artifact"
+        required: true
+        type: string
+      bench_conclusion:
+        description: "Conclusion of the dispatching benchmark run (success/failure)"
+        required: false
+        type: string
+        default: "unknown"
 permissions:
   contents: read
   actions: read
@@ -33,13 +46,13 @@ pre-steps:
     with:
       name: crivo2-results
       path: /tmp/crivo2-results
-      run-id: ${{ github.event.workflow_run.id }}
+      run-id: ${{ inputs.bench_run_id }}
       github-token: ${{ github.token }}
     continue-on-error: true
   - name: Stage results for the agent
     env:
-      BENCH_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-      BENCH_RUN_ID: ${{ github.event.workflow_run.id }}
+      BENCH_CONCLUSION: ${{ inputs.bench_conclusion }}
+      BENCH_RUN_ID: ${{ inputs.bench_run_id }}
     run: |
       set -euo pipefail
       mkdir -p /tmp/crivo2
