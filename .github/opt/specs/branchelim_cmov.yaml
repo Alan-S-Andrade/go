@@ -47,7 +47,7 @@ validation:
     kind: asm_absence
     command: cd src && ../bin/go tool compile -S {fixture_path}
     debug_command: cd src && ../bin/go tool compile -d=ssa/branchelim/debug=3 -S {fixture_path}
-    fixture_path: /tmp/crivo/branchelim_case.go
+    fixture_path: /tmp/opt/branchelim_case.go
     fixture_prompt: >
       Write a Go file (package branch) with functions that use early-return
       if/else patterns for min, max, abs, and clamp — NOT the builtin

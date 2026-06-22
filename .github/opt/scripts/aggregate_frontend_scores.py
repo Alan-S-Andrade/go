@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 aggregate_frontend_scores.py — combine per-benchmark frontend tiered scores into
-one aggregate verdict for the crivo2 compiler-optimization pipeline.
+one aggregate verdict for the opt compiler-optimization pipeline.
 
 The pipeline now measures the patched compiler across several frontend-bound
 workloads (HotelReservation + the compiler-sensitive Kubernetes benchmarks
@@ -34,13 +34,13 @@ Aggregation rules
 Usage
 -----
     aggregate_frontend_scores.py \
-        --score hotelreservation=/tmp/crivo2/scores/hotelreservation.json \
-        --score scheduler_perf=/tmp/crivo2/scores/scheduler_perf.json \
-        --score apiserver=/tmp/crivo2/scores/apiserver.json \
+        --score hotelreservation=/tmp/opt/scores/hotelreservation.json \
+        --score scheduler_perf=/tmp/opt/scores/scheduler_perf.json \
+        --score apiserver=/tmp/opt/scores/apiserver.json \
         --spec my_opt.yaml \
-        --json /tmp/crivo2/frontend_score.json \
-        --benchmarks-json /tmp/crivo2/benchmarks.json \
-        --output /tmp/crivo2/frontend_score.md
+        --json /tmp/opt/frontend_score.json \
+        --benchmarks-json /tmp/opt/benchmarks.json \
+        --output /tmp/opt/frontend_score.md
 
 Inputs that are missing/unreadable are skipped. Exit code is 2 on REJECT, else 0.
 Stdlib only.

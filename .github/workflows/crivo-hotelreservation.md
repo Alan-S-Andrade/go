@@ -161,7 +161,7 @@ builds or benchmarks yourself wastes the token budget and is unnecessary.
 
 A Python environment with `pyyaml` (at `/tmp/crivo-venv`) has been set up for you
 to parse the spec. The Crivo specs are vendored into this repository under
-`.github/crivo/specs/`. You only edit Go source — building and benchmarking happen
+`.github/opt/specs/`. You only edit Go source — building and benchmarking happen
 automatically afterward on a separate self-hosted runner.
 
 ## Step 1: Read and parse the spec
@@ -170,10 +170,10 @@ Locate and read the spec, then extract the key fields:
 
 ```bash
 set -euo pipefail
-SPEC_FILE="$GITHUB_WORKSPACE/.github/crivo/specs/${{ inputs.spec_file }}"
+SPEC_FILE="$GITHUB_WORKSPACE/.github/opt/specs/${{ inputs.spec_file }}"
 if [ ! -f "$SPEC_FILE" ]; then
     echo "ERROR: Spec not found: ${{ inputs.spec_file }}"
-    ls "$GITHUB_WORKSPACE/.github/crivo/specs/" 2>/dev/null
+    ls "$GITHUB_WORKSPACE/.github/opt/specs/" 2>/dev/null
     exit 1
 fi
 echo "Spec: $SPEC_FILE"

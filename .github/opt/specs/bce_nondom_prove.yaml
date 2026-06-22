@@ -31,7 +31,7 @@ patch:
 # the AUTHORITATIVE accept/reject signal for this spec: the deterministic
 # expectation_check gate verifies ONLY this declared gain against the measured
 # frontend tiered scores (per-instruction MPKI, work-normalized + noise-banded)
-# produced by crivo2-benchmark.yml, and the orchestrator treats its verdict as
+# produced by opt-benchmark.yml, and the orchestrator treats its verdict as
 # final (it only falls back to the overall frontend_score when a spec declares no
 # expected_gains -> verdict NONE).
 #
@@ -85,7 +85,7 @@ validation:
     forbidden_patterns:
       - runtime.panicBounds
       - runtime.panicIndex
-    fixture_path: /tmp/crivo/bce_nondom_case.go
+    fixture_path: /tmp/opt/bce_nondom_case.go
     fixture_prompt: >
       Write a Go file with functions where bounds checks should be
       eliminated but are not. Target two patterns: (1) if-else-if chains
@@ -110,7 +110,7 @@ validation:
   benchmarks:
     enabled: true
     # End-to-end macro-benchmarks (NOT synthetic Go microbenchmarks).
-    # crivo2-benchmark.yml builds each workload TWICE — once with the clean
+    # opt-benchmark.yml builds each workload TWICE — once with the clean
     # baseline Go compiler and once with the patched compiler — then drives
     # identical load against both while collecting perf PMU/TMA counters on the
     # self-hosted crivo-pmu runner. frontend_tiered_score.py turns the two
@@ -124,7 +124,7 @@ validation:
       - scheduler_perf     # kube-scheduler integration benchmark (built with the fork)
       - apiserver          # kube-apiserver integration benchmark (built with the fork)
       - etcd               # etcd server built from source, heavy benchmark put+range load
-    harness: .github/workflows/crivo2-benchmark.yml
+    harness: .github/workflows/opt-benchmark.yml
     compare: baseline-vs-patched
     # Decision metric for this spec is L1 instruction-cache misses (L1i MPKI),
     # required to improve on every benchmark above (scope=all_benchmarks).

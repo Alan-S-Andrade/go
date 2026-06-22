@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
 # provision_pipeline.sh -- provision the compiler-sensitive frontend benchmarks
-# (scheduler_perf, apiserver, etcd) for the crivo2 pipeline.
+# (scheduler_perf, apiserver, etcd) for the opt pipeline.
 #
 # Unlike build.sh (which also provisions the live-cluster kube-burner /
-# clusterloader2 workloads), this only sets up what the crivo2 compiler-verdict
+# clusterloader2 workloads), this only sets up what the opt compiler-verdict
 # pipeline needs: a prebuilt `etcd` binary (kube test dependency), an etcd source
 # checkout + benchmark load tool, and a Kubernetes source checkout. The
 # scheduler_perf / apiserver integration-test binaries and the etcd server are the

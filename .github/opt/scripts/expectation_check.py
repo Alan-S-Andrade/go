@@ -36,9 +36,9 @@ better, work-normalized per-instruction, and noise-banded).
 
 Usage:
     expectation_check.py --spec path/to/spec.yaml \
-        --score /tmp/crivo2/frontend_score.json \
-        [--json /tmp/crivo2/expectation.json] \
-        [--output /tmp/crivo2/expectation.md]
+        --score /tmp/opt/frontend_score.json \
+        [--json /tmp/opt/expectation.json] \
+        [--output /tmp/opt/expectation.md]
 
 Exit code: 0 for ACCEPT or NONE, 2 for REJECT (so the gate can be used in a
 shell `if`). Absence of the score file with declared gains → REJECT (we cannot

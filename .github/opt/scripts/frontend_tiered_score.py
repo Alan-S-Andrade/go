@@ -32,8 +32,8 @@ Usage
         --patched  pat1.txt  [--patched  pat2.txt  ...] \
         [--spec my_opt.yaml] [--json score.json] [--output score.md]
 
-    # crivo2 report-dir layout (baseline/ and patched/ subdirs with perf_stat.txt)
-    frontend_tiered_score.py --report-dir /tmp/crivo2-report
+    # opt report-dir layout (baseline/ and patched/ subdirs with perf_stat.txt)
+    frontend_tiered_score.py --report-dir /tmp/opt-report
 
 Exit code is 0 on ACCEPT/NEUTRAL, 2 on REJECT (so a CI gate can branch on it).
 Stdlib only — safe to run on any CI runner.

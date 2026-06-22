@@ -52,7 +52,7 @@ validation:
       - IDIVQ
       - DIVQ
       - DIVL
-    fixture_path: /tmp/crivo/div_elim_case.go
+    fixture_path: /tmp/opt/div_elim_case.go
     fixture_prompt: >
       Write a Go file (package opt) with functions where unsigned division or
       modulo can be eliminated because the dividend is provably less than the

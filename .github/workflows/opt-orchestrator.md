@@ -1,17 +1,17 @@
 ---
-name: Crivo2 Orchestrator
-description: Orchestrator agent of the Crivo2 multi-agent pipeline. Runs on completion of the Crivo2 Benchmark, reads the machine-readable status.json + perf report, and decides the next action (RETRY the producer with a distilled error, ACCEPT, REJECT, or ESCALATE). Writes a decision.json that the deterministic crivo2-act workflow executes.
+name: Opt Orchestrator
+description: Orchestrator agent of the Opt multi-agent pipeline. Runs on completion of the Opt Benchmark, reads the machine-readable status.json + perf report, and decides the next action (RETRY the producer with a distilled error, ACCEPT, REJECT, or ESCALATE). Writes a decision.json that the deterministic opt-act workflow executes.
 on:
-  # Dispatched by crivo2-benchmark.yml at the end of its run (workflow_dispatch,
+  # Dispatched by opt-benchmark.yml at the end of its run (workflow_dispatch,
   # not workflow_run on the Benchmark). The chain producer -> fuzzer -> benchmark ->
   # orchestrator -> act is 4 workflow_run hops, and GitHub only auto-triggers ~3, so
   # the final act run was silently dropped. The benchmark dispatches us instead;
   # workflow_dispatch is exempt from the GITHUB_TOKEN recursion guard, so our
-  # completion still emits the workflow_run that drives crivo2-act.
+  # completion still emits the workflow_run that drives opt-act.
   workflow_dispatch:
     inputs:
       bench_run_id:
-        description: "Crivo2 Benchmark run ID that holds the crivo2-results artifact"
+        description: "Opt Benchmark run ID that holds the opt-results artifact"
         required: true
         type: string
       bench_conclusion:
@@ -27,7 +27,7 @@ runs-on: ubuntu-latest
 strict: false
 timeout-minutes: 30
 # Inert non-system safe output to suppress gh-aw's auto-injected create-issue — the
-# orchestrator emits its decision via decision.json; the crivo2-act workflow files
+# orchestrator emits its decision via decision.json; the opt-act workflow files
 # any issue deterministically.
 safe-outputs:
   upload-artifact:
@@ -44,8 +44,8 @@ pre-steps:
     id: dl
     uses: actions/download-artifact@v4
     with:
-      name: crivo2-results
-      path: /tmp/crivo2-results
+      name: opt-results
+      path: /tmp/opt-results
       run-id: ${{ inputs.bench_run_id }}
       github-token: ${{ github.token }}
     continue-on-error: true
@@ -55,30 +55,30 @@ pre-steps:
       BENCH_RUN_ID: ${{ inputs.bench_run_id }}
     run: |
       set -euo pipefail
-      mkdir -p /tmp/crivo2
+      mkdir -p /tmp/opt
       # upload-artifact@v4 preserves source paths under the download dir; locate robustly.
-      find /tmp/crivo2-results -type f 2>/dev/null | sed 's,^,  ,' || true
-      SJSON="$(find /tmp/crivo2-results -type f -name status.json | head -1 || true)"
-      REPORT="$(find /tmp/crivo2-results -type f -name issue_body.md | head -1 || true)"
-      PATCH="$(find /tmp/crivo2-results -type f -name patch.diff | head -1 || true)"
-      [ -n "$SJSON" ]  && cp "$SJSON"  /tmp/crivo2/status.json    || echo '{"ok":false,"failed_phase":"no_results","attempt":1,"max_retries":5,"spec_file":"unknown","error_log":"The benchmark produced no status.json (benchmark conclusion: '"$BENCH_CONCLUSION"')."}' > /tmp/crivo2/status.json
-      [ -n "$REPORT" ] && cp "$REPORT" /tmp/crivo2/report.md       || echo "(no report)" > /tmp/crivo2/report.md
-      [ -n "$PATCH" ]  && cp "$PATCH"  /tmp/crivo2/prev_patch.diff || : > /tmp/crivo2/prev_patch.diff
-      echo "$BENCH_RUN_ID" > /tmp/crivo2/bench_run_id.txt
-      echo "=== status.json ==="; cat /tmp/crivo2/status.json
+      find /tmp/opt-results -type f 2>/dev/null | sed 's,^,  ,' || true
+      SJSON="$(find /tmp/opt-results -type f -name status.json | head -1 || true)"
+      REPORT="$(find /tmp/opt-results -type f -name issue_body.md | head -1 || true)"
+      PATCH="$(find /tmp/opt-results -type f -name patch.diff | head -1 || true)"
+      [ -n "$SJSON" ]  && cp "$SJSON"  /tmp/opt/status.json    || echo '{"ok":false,"failed_phase":"no_results","attempt":1,"max_retries":5,"spec_file":"unknown","error_log":"The benchmark produced no status.json (benchmark conclusion: '"$BENCH_CONCLUSION"')."}' > /tmp/opt/status.json
+      [ -n "$REPORT" ] && cp "$REPORT" /tmp/opt/report.md       || echo "(no report)" > /tmp/opt/report.md
+      [ -n "$PATCH" ]  && cp "$PATCH"  /tmp/opt/prev_patch.diff || : > /tmp/opt/prev_patch.diff
+      echo "$BENCH_RUN_ID" > /tmp/opt/bench_run_id.txt
+      echo "=== status.json ==="; cat /tmp/opt/status.json
 post-steps:
   - name: Validate decision (fallback to ESCALATE)
     if: always()
     run: |
       set -uo pipefail
-      mkdir -p /tmp/crivo2
-      DEC=/tmp/crivo2/decision.json
+      mkdir -p /tmp/opt
+      DEC=/tmp/opt/decision.json
       if [ ! -s "$DEC" ] || ! python3 -c "import json,sys; d=json.load(open('$DEC')); assert d.get('action') in ('RETRY','ACCEPT','REJECT','ESCALATE')" 2>/dev/null; then
         echo "⚠ No valid decision.json from the agent — writing fallback ESCALATE."
         python3 - <<'PY'
       import json
       try:
-          s = json.load(open('/tmp/crivo2/status.json'))
+          s = json.load(open('/tmp/opt/status.json'))
       except Exception:
           s = {}
       json.dump({
@@ -87,31 +87,31 @@ post-steps:
         "next_attempt": s.get("attempt", 1) + 1,
         "reason": "Orchestrator agent did not emit a valid decision.json; escalating for human review.",
         "error_context": (s.get("error_log") or "")[:4000],
-        "issue_title": "[crivo2] Pipeline escalation — orchestrator produced no decision",
-        "issue_body": "The Crivo2 orchestrator agent did not produce a valid decision. See the benchmark report for details.",
-      }, open('/tmp/crivo2/decision.json','w'), indent=2)
+        "issue_title": "[opt] Pipeline escalation — orchestrator produced no decision",
+        "issue_body": "The Opt orchestrator agent did not produce a valid decision. See the benchmark report for details.",
+      }, open('/tmp/opt/decision.json','w'), indent=2)
       PY
       fi
       echo "=== decision.json ==="; cat "$DEC"
-  - name: Bundle decision + context for crivo2-act
+  - name: Bundle decision + context for opt-act
     if: always()
     run: |
       set -euo pipefail
-      mkdir -p /tmp/crivo2-decision
-      cp /tmp/crivo2/decision.json     /tmp/crivo2-decision/decision.json
-      cp /tmp/crivo2/status.json       /tmp/crivo2-decision/status.json     2>/dev/null || true
-      cp /tmp/crivo2/prev_patch.diff   /tmp/crivo2-decision/prev_patch.diff 2>/dev/null || true
-      cp /tmp/crivo2/report.md         /tmp/crivo2-decision/report.md       2>/dev/null || true
+      mkdir -p /tmp/opt-decision
+      cp /tmp/opt/decision.json     /tmp/opt-decision/decision.json
+      cp /tmp/opt/status.json       /tmp/opt-decision/status.json     2>/dev/null || true
+      cp /tmp/opt/prev_patch.diff   /tmp/opt-decision/prev_patch.diff 2>/dev/null || true
+      cp /tmp/opt/report.md         /tmp/opt-decision/report.md       2>/dev/null || true
   - name: Upload decision bundle
     if: always()
     uses: actions/upload-artifact@v4
     with:
-      name: crivo2-decision
-      path: /tmp/crivo2-decision/
+      name: opt-decision
+      path: /tmp/opt-decision/
       if-no-files-found: ignore
 ---
 
-# 🧭 Crivo2 Orchestrator — Pipeline Decision
+# 🧭 Opt Orchestrator — Pipeline Decision
 
 You are the orchestrator of a multi-agent Go-compiler optimization pipeline. A
 **producer agent** implemented an SSA optimization from a spec; a deterministic
@@ -132,10 +132,10 @@ workflow carries out.
 ```bash
 set -euo pipefail
 echo "=== status.json ==="
-cat /tmp/crivo2/status.json
+cat /tmp/opt/status.json
 echo
 echo "=== perf/gates report (first 200 lines) ==="
-head -200 /tmp/crivo2/report.md 2>/dev/null || echo "(no report)"
+head -200 /tmp/opt/report.md 2>/dev/null || echo "(no report)"
 ```
 
 Key fields in `status.json`:
@@ -145,7 +145,7 @@ Key fields in `status.json`:
 - `attempt` / `max_retries` — the current attempt and the retry budget.
 - `error_log` — the apply/compile error (when failed).
 - `gates` — style / vet / security / race / tests, plus `bce_baseline` / `bce_patched`.
-- `head_sha` — the producer's commit SHA the patch was built on (used by crivo2-act
+- `head_sha` — the producer's commit SHA the patch was built on (used by opt-act
   to open the PR on ACCEPT).
 - `expectation` — the **authoritative** spec-declared expected-gains gate. The spec
   states what success means (e.g. "Branch MPKI improves by ≥ +0.5%"); this gate
@@ -186,7 +186,7 @@ Apply this policy:
      `tests=FAIL`.
    - Otherwise let `E = expectation.verdict`:
      - If `E == "ACCEPT"` → **ACCEPT**. The spec's declared expected gains were met;
-       crivo2-act will open a PR against `main` from `head_sha`. Lead `issue_body`
+       opt-act will open a PR against `main` from `head_sha`. Lead `issue_body`
        with the satisfied expectation `checks` and `reason`.
      - If `E == "REJECT"` → **REJECT**. The declared expected gains were not met
        (a required metric did not improve enough, or could not be measured). Quote
@@ -201,10 +201,10 @@ Apply this policy:
 
 ## Step 3: Write the decision
 
-Write **exactly** this JSON to `/tmp/crivo2/decision.json` (valid JSON, no extra text):
+Write **exactly** this JSON to `/tmp/opt/decision.json` (valid JSON, no extra text):
 
 ```bash
-cat > /tmp/crivo2/decision.json <<'JSON'
+cat > /tmp/opt/decision.json <<'JSON'
 {
   "action": "RETRY | ACCEPT | REJECT | ESCALATE",
   "attempt": <current attempt int>,
@@ -221,4 +221,4 @@ Rules:
 - Emit ONE action only. Copy `attempt`/`max_retries` from `status.json`.
 - For RETRY: fill `error_context` (keep under ~3000 characters); leave issue fields empty.
 - For ACCEPT/REJECT/ESCALATE: fill `issue_title` + `issue_body`; leave `error_context` empty.
-- Then print the file with `cat /tmp/crivo2/decision.json` and stop.
+- Then print the file with `cat /tmp/opt/decision.json` and stop.

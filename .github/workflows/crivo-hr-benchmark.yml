@@ -348,7 +348,7 @@ jobs:
           cp /tmp/crivo-hr/binary_sizes.json /tmp/crivo-hr-report/ 2>/dev/null || true
 
           REPORT=/tmp/crivo-hr-report/report.md
-          python3 "$GITHUB_WORKSPACE/.github/crivo/scripts/hotelreservation_perf_report.py" /tmp/crivo-hr-report --output "$REPORT" 2>/dev/null || true
+          python3 "$GITHUB_WORKSPACE/.github/opt/scripts/hotelreservation_perf_report.py" /tmp/crivo-hr-report --output "$REPORT" 2>/dev/null || true
 
           # Assemble the issue body (consumed by the crivo-hr-file-issue workflow).
           BODY=/tmp/crivo-hr-report/issue_body.md

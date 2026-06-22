@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 gen_random_go.py -- deterministic random Go program generator for differential
-compiler testing of the Crivo2 SSA optimization patches (BCE / prove pass).
+compiler testing of the Opt SSA optimization patches (BCE / prove pass).
 
 Each generated program is a self-contained `package main` that:
   * builds slices through random *non-dominating* control flow (if / else-if /

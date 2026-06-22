@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# diff_harness.sh — differential compiler stress test for a Crivo2 patch.
+# diff_harness.sh — differential compiler stress test for a Opt patch.
 #
 # For every generated (or agent-authored) Go program, compile + run it with the
 # BASELINE Go toolchain and with the PATCHED Go toolchain and compare the
@@ -25,15 +25,15 @@
 #   BASELINE_GO   path to baseline `go` binary
 #   PATCHED_GO    path to patched  `go` binary
 # Optional env:
-#   CORPUS_DIR        dir of *.go programs to test         (default: /tmp/crivo2/fuzz/corpus)
-#   OUT_DIR           where to write status + repro        (default: /tmp/crivo2)
+#   CORPUS_DIR        dir of *.go programs to test         (default: /tmp/opt/fuzz/corpus)
+#   OUT_DIR           where to write status + repro        (default: /tmp/opt)
 #   COMPILE_TIMEOUT   seconds for a single `go build`      (default: 120)
 #   RUN_TIMEOUT       seconds for a single program run     (default: 30)
 #   MAX_PROGS         cap on programs tested (0 = all)     (default: 0)
 set -u
 
-CORPUS_DIR="${CORPUS_DIR:-/tmp/crivo2/fuzz/corpus}"
-OUT_DIR="${OUT_DIR:-/tmp/crivo2}"
+CORPUS_DIR="${CORPUS_DIR:-/tmp/opt/fuzz/corpus}"
+OUT_DIR="${OUT_DIR:-/tmp/opt}"
 COMPILE_TIMEOUT="${COMPILE_TIMEOUT:-120}"
 RUN_TIMEOUT="${RUN_TIMEOUT:-30}"
 MAX_PROGS="${MAX_PROGS:-0}"

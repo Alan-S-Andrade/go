@@ -32,7 +32,7 @@
 #   ETCD_DIR     dir containing the prebuilt etcd + etcdctl + benchmark binaries
 #   ETCD_SRC     etcd source checkout (the server is rebuilt from here per-variant)
 # Optional:
-#   REPORT_ROOT          default /tmp/crivo2/frontend
+#   REPORT_ROOT          default /tmp/opt/frontend
 #   PERF_EVENTS          comma-separated perf events (defaults match HotelReservation)
 #   PERF_TMA             comma-separated perf -M metrics (defaults match HotelReservation)
 #   SCHED_NODES          scheduler_perf node count label (default 5000Nodes)
@@ -57,7 +57,7 @@ BUILD="${BUILD:-$HOME/.cache/crivo-frontend}"
 KUBE_SRC="${KUBE_SRC:-$BUILD/kubernetes}"
 ETCD_DIR="${ETCD_DIR:-$BUILD/etcd}"
 ETCD_SRC="${ETCD_SRC:-$BUILD/etcd-src}"
-REPORT_ROOT="${REPORT_ROOT:-/tmp/crivo2/frontend}"
+REPORT_ROOT="${REPORT_ROOT:-/tmp/opt/frontend}"
 SCHED_NODES="${SCHED_NODES:-5000Nodes}"
 APISERVER_BENCHTIME="${APISERVER_BENCHTIME:-10s}"
 REPS="${REPS:-3}"

@@ -1,27 +1,27 @@
-# Crivo2 multi-agent pipeline — deterministic spec launcher / human-review gate (no LLM).
+# Opt multi-agent pipeline — deterministic spec launcher / human-review gate (no LLM).
 #
 # This is the bridge between the new research agent (step 0) and the producer (step 1).
-# The "Crivo2 Researcher" agent authors ONE candidate register-allocation spec under
-# .github/crivo/specs/ and opens a DRAFT pull request whose expected_gains are left as a
+# The "Opt Researcher" agent authors ONE candidate register-allocation spec under
+# .github/opt/specs/ and opens a DRAFT pull request whose expected_gains are left as a
 # `REPLACE_ME_HUMAN_REVIEW` sentinel. A human reviews the candidate's description, replaces
 # the sentinel with the expected performance gain, and merges the PR.
 #
 # When such a spec lands on `main` (PR merge) — or a maintainer manually dispatches one —
 # this workflow VALIDATES that a human filled in the expected gains (no sentinel, numeric
-# min_pct present) and only THEN dispatches the "Crivo2 Producer". If the sentinel is still
+# min_pct present) and only THEN dispatches the "Opt Producer". If the sentinel is still
 # present, it refuses to dispatch and explains that human review is still required. This is
 # the enforced "human approves expected gains before the producer runs" gate.
-name: Crivo2 Launch
+name: Opt Launch
 
 on:
   push:
     branches: [main]
     paths:
-      - ".github/crivo/specs/**.yaml"
+      - ".github/opt/specs/**.yaml"
   workflow_dispatch:
     inputs:
       spec_file:
-        description: "Spec YAML under .github/crivo/specs/ to launch (e.g. regalloc-copy-coalesce.yaml). Must have human-filled expected_gains."
+        description: "Spec YAML under .github/opt/specs/ to launch (e.g. regalloc-copy-coalesce.yaml). Must have human-filled expected_gains."
         required: true
         type: string
       max_retries:
@@ -60,8 +60,8 @@ jobs:
           AFTER_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          SPEC_DIR=".github/crivo/specs"
-          : > /tmp/crivo2-candidates.txt
+          SPEC_DIR=".github/opt/specs"
+          : > /tmp/opt-candidates.txt
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             CAND="$DISPATCH_SPEC"
@@ -70,7 +70,7 @@ jobs:
               */*) : ;;
               *)   CAND="$SPEC_DIR/$CAND" ;;
             esac
-            if [ -f "$CAND" ]; then echo "$CAND" >> /tmp/crivo2-candidates.txt; fi
+            if [ -f "$CAND" ]; then echo "$CAND" >> /tmp/opt-candidates.txt; fi
           else
             # push: only specs added/modified in this push
             if git rev-parse -q --verify "$BEFORE_SHA^{commit}" >/dev/null 2>&1 \
@@ -80,12 +80,12 @@ jobs:
               RANGE="${AFTER_SHA}^..${AFTER_SHA}"
             fi
             git diff --name-only --diff-filter=AM "$RANGE" -- "$SPEC_DIR" \
-              | grep -E '\.ya?ml$' >> /tmp/crivo2-candidates.txt || true
+              | grep -E '\.ya?ml$' >> /tmp/opt-candidates.txt || true
           fi
 
           echo "--- candidate spec files ---"
-          cat /tmp/crivo2-candidates.txt || true
-          if [ ! -s /tmp/crivo2-candidates.txt ]; then
+          cat /tmp/opt-candidates.txt || true
+          if [ ! -s /tmp/opt-candidates.txt ]; then
             echo "No candidate spec files to evaluate."
             echo "have=false" >> "$GITHUB_OUTPUT"
           else
@@ -141,8 +141,8 @@ jobs:
             fi
 
             # ---- Passed the gate: dispatch the producer (attempt 1) ----
-            echo "🚀 Dispatching Crivo2 Producer for $STEM"
-            cat > /tmp/crivo2-launch-dispatch.json <<JSON
+            echo "🚀 Dispatching Opt Producer for $STEM"
+            cat > /tmp/opt-launch-dispatch.json <<JSON
           {
             "ref": "main",
             "inputs": {
@@ -152,14 +152,14 @@ jobs:
             }
           }
           JSON
-            if gh api -X POST "repos/$REPO/actions/workflows/crivo2-producer.lock.yml/dispatches" \
-                 --input /tmp/crivo2-launch-dispatch.json; then
+            if gh api -X POST "repos/$REPO/actions/workflows/opt-producer.lock.yml/dispatches" \
+                 --input /tmp/opt-launch-dispatch.json; then
               echo "✅ Producer dispatched for $STEM."
             else
               echo "❌ Failed to dispatch producer for $STEM."
               rc=1
             fi
             echo "::endgroup::"
-          done < /tmp/crivo2-candidates.txt
+          done < /tmp/opt-candidates.txt
 
           exit $rc

@@ -4,8 +4,8 @@ A deployment for measuring the **Top-Down Microarchitecture Analysis (TMA
 Level-1)** breakdown of four open-source, frontend-bound Kubernetes Go
 workloads. These large-code-footprint control-plane programs stress the CPU
 *frontend* (instruction fetch/decode: L1i, iTLB, BTB) far more than the Go
-microbenchmarks, making them the realistic targets for the crivo2
-frontend-tiered verdict score (`.github/crivo/scripts/frontend_tiered_score.py`).
+microbenchmarks, making them the realistic targets for the opt
+frontend-tiered verdict score (`.github/opt/scripts/frontend_tiered_score.py`).
 
 Measured on a **Xeon Gold 6140 (Skylake-SP), perf 6.8.12**, binaries built
 with the crivo `go1.27-devel` fork.
@@ -59,7 +59,7 @@ results/            measured JSON, metrics.csv, tma_breakdown.png
 ## Usage
 
 ```bash
-cd .github/crivo/benchmarks/frontend
+cd .github/opt/benchmarks/frontend
 
 # 1. provision tools + build test binaries with the go fork
 GO=/path/to/go-fork/bin/go ./build.sh
@@ -85,9 +85,9 @@ components sum to ~100% (small residual is independent-pass rounding).
 - `run_all.sh` tears the `kind` cluster down at the end; set `KEEP_CLUSTER=1`
   to keep it.
 
-## Use in the crivo2 compiler-optimization pipeline
+## Use in the opt compiler-optimization pipeline
 
-The `crivo2-benchmark.yml` workflow tests the patched Go compiler across multiple
+The `opt-benchmark.yml` workflow tests the patched Go compiler across multiple
 workloads and folds them into one verdict. The workloads that are **built with the
 compiler under test** isolate a baseline-vs-patched compiler difference:
 

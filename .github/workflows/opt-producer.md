@@ -1,11 +1,11 @@
 ---
-name: Crivo2 Producer
-description: Producer agent of the Crivo2 multi-agent pipeline. Reads a Crivo spec (and, on a retry, the previous failing patch + build error) and implements the Go compiler SSA optimization by editing source. Uploads the resulting patch as the crivo2-patch artifact for the self-hosted PMU benchmark.
+name: Opt Producer
+description: Producer agent of the Opt multi-agent pipeline. Reads a Crivo spec (and, on a retry, the previous failing patch + build error) and implements the Go compiler SSA optimization by editing source. Uploads the resulting patch as the opt-patch artifact for the self-hosted PMU benchmark.
 on:
   workflow_dispatch:
     inputs:
       spec_file:
-        description: "Crivo spec YAML file under .github/crivo/specs/ (e.g., bce_nondom_prove.yaml)"
+        description: "Crivo spec YAML file under .github/opt/specs/ (e.g., bce_nondom_prove.yaml)"
         required: true
         type: string
       attempt:
@@ -50,8 +50,8 @@ engine: copilot
 # budget mid-edit ("429 Maximum effective tokens exceeded"); 75M gives headroom.
 max-effective-tokens: 75000000
 # The producer only EDITS Go source — no building/benchmarking — so it runs on a
-# GitHub-hosted runner. It uploads the patch as `crivo2-patch`; the self-hosted PMU
-# benchmark (crivo2-benchmark.yml) applies + builds + perf-measures it.
+# GitHub-hosted runner. It uploads the patch as `opt-patch`; the self-hosted PMU
+# benchmark (opt-benchmark.yml) applies + builds + perf-measures it.
 runs-on: ubuntu-latest
 strict: false
 timeout-minutes: 180
@@ -89,15 +89,15 @@ pre-steps:
       MAX_RETRIES: ${{ inputs.max_retries }}
     run: |
       set -euo pipefail
-      mkdir -p /tmp/crivo2
-      printf '%s' "$ERROR_CONTEXT" > /tmp/crivo2/error_context.txt
-      printf '%s' "$PREV_PATCH"   > /tmp/crivo2/prev_patch.diff
-      echo "${ATTEMPT:-1}"     > /tmp/crivo2/attempt.txt
-      echo "${MAX_RETRIES:-5}" > /tmp/crivo2/max_retries.txt
-      if [ -s /tmp/crivo2/error_context.txt ]; then
+      mkdir -p /tmp/opt
+      printf '%s' "$ERROR_CONTEXT" > /tmp/opt/error_context.txt
+      printf '%s' "$PREV_PATCH"   > /tmp/opt/prev_patch.diff
+      echo "${ATTEMPT:-1}"     > /tmp/opt/attempt.txt
+      echo "${MAX_RETRIES:-5}" > /tmp/opt/max_retries.txt
+      if [ -s /tmp/opt/error_context.txt ]; then
         echo "🔁 REPAIR MODE — attempt ${ATTEMPT:-?}/${MAX_RETRIES:-?}"
-        echo "--- error_context (first 30 lines) ---"; head -30 /tmp/crivo2/error_context.txt
-        echo "--- prev_patch size: $(wc -l < /tmp/crivo2/prev_patch.diff) lines ---"
+        echo "--- error_context (first 30 lines) ---"; head -30 /tmp/opt/error_context.txt
+        echo "--- prev_patch size: $(wc -l < /tmp/opt/prev_patch.diff) lines ---"
       else
         echo "🆕 FRESH MODE — attempt ${ATTEMPT:-1}"
       fi
@@ -120,17 +120,17 @@ post-steps:
     run: |
       set -euo pipefail
       cd "$GITHUB_WORKSPACE"
-      mkdir -p /tmp/crivo2
+      mkdir -p /tmp/opt
 
       echo "=== Snapshotting the agent's source patch ==="
       git add -A
       if git rev-parse -q --verify "$HEAD_SHA^{commit}" >/dev/null 2>&1; then
-          git diff --cached "$HEAD_SHA" > /tmp/crivo2/patch.diff || true
+          git diff --cached "$HEAD_SHA" > /tmp/opt/patch.diff || true
       else
-          git diff --cached > /tmp/crivo2/patch.diff || true
+          git diff --cached > /tmp/opt/patch.diff || true
       fi
       git reset -q
-      echo "Patch size: $(wc -l < /tmp/crivo2/patch.diff) lines"
+      echo "Patch size: $(wc -l < /tmp/opt/patch.diff) lines"
 
       # Propagate spec + loop state (attempt/max_retries) + wrk2 params to the
       # benchmark via the artifact (workflow_run events carry no dispatch inputs).
@@ -144,21 +144,21 @@ post-steps:
         echo "HEAD_SHA=$HEAD_SHA"
         echo "PRODUCER_RUN_ID=$PRODUCER_RUN_ID"
         echo "ACTOR=$ACTOR"
-      } > /tmp/crivo2/state.env
-      echo "--- state.env ---"; cat /tmp/crivo2/state.env
+      } > /tmp/opt/state.env
+      echo "--- state.env ---"; cat /tmp/opt/state.env
 
   - name: Upload patch for the benchmark workflow
     if: always()
     uses: actions/upload-artifact@v4
     with:
-      name: crivo2-patch
+      name: opt-patch
       path: |
-        /tmp/crivo2/patch.diff
-        /tmp/crivo2/state.env
+        /tmp/opt/patch.diff
+        /tmp/opt/state.env
       if-no-files-found: ignore
 ---
 
-# 🏨 Crivo2 Producer — Compiler Patch Implementation
+# 🏨 Opt Producer — Compiler Patch Implementation
 
 You are a Go compiler engineer. Your **only** job is to read a Crivo optimization
 spec and implement the described SSA optimization by editing Go source files.
@@ -172,7 +172,7 @@ workflow does all of that. Running builds yourself wastes the token budget.
 - **Repository**: ${{ github.repository }}
 
 A Python venv with `pyyaml` is at `/tmp/crivo-venv`. The Crivo specs are under
-`.github/crivo/specs/`. You only edit Go source — building and benchmarking happen
+`.github/opt/specs/`. You only edit Go source — building and benchmarking happen
 automatically afterward on a separate self-hosted PMU runner.
 
 ## Step 0: Determine the mode (fresh vs repair)
@@ -181,13 +181,13 @@ First check whether this is a repair retry:
 
 ```bash
 set -euo pipefail
-if [ -s /tmp/crivo2/error_context.txt ]; then
-  echo "=== REPAIR MODE (attempt $(cat /tmp/crivo2/attempt.txt)) ==="
+if [ -s /tmp/opt/error_context.txt ]; then
+  echo "=== REPAIR MODE (attempt $(cat /tmp/opt/attempt.txt)) ==="
   echo "--- The build/apply error from the previous attempt: ---"
-  cat /tmp/crivo2/error_context.txt
+  cat /tmp/opt/error_context.txt
   echo
   echo "--- Your previous (failing) patch: ---"
-  cat /tmp/crivo2/prev_patch.diff
+  cat /tmp/opt/prev_patch.diff
 else
   echo "=== FRESH MODE — implement the spec from scratch ==="
 fi
@@ -204,10 +204,10 @@ fi
 
 ```bash
 set -euo pipefail
-SPEC_FILE="$GITHUB_WORKSPACE/.github/crivo/specs/${{ inputs.spec_file }}"
+SPEC_FILE="$GITHUB_WORKSPACE/.github/opt/specs/${{ inputs.spec_file }}"
 if [ ! -f "$SPEC_FILE" ]; then
     echo "ERROR: Spec not found: ${{ inputs.spec_file }}"
-    ls "$GITHUB_WORKSPACE/.github/crivo/specs/" 2>/dev/null
+    ls "$GITHUB_WORKSPACE/.github/opt/specs/" 2>/dev/null
     exit 1
 fi
 cat "$SPEC_FILE"
@@ -255,7 +255,7 @@ If the spec calls for a test fixture, create it at the path the spec specifies
 
 Once your edits are complete, **stop**. Do not build, run `make.bash`, run tests, or
 run benchmarks. The automated patch-capture post-step here, then the self-hosted
-`crivo2-benchmark` workflow, will build baseline + patched compilers, run gates,
+`opt-benchmark` workflow, will build baseline + patched compilers, run gates,
 build HotelReservation, and collect perf counters.
 
 Briefly summarize the change you made (which files, what the optimization does) and

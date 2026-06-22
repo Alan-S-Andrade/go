@@ -1,17 +1,17 @@
-# Crivo2 multi-agent pipeline — deterministic executor (no LLM).
+# Opt multi-agent pipeline — deterministic executor (no LLM).
 #
-# Runs on completion of the "Crivo2 Orchestrator" agent workflow, which uploaded a
-# `crivo2-decision` bundle (decision.json + status.json + prev_patch.diff + report.md).
+# Runs on completion of the "Opt Orchestrator" agent workflow, which uploaded a
+# `opt-decision` bundle (decision.json + status.json + prev_patch.diff + report.md).
 # This workflow carries out the orchestrator's single decision with real permissions:
-#   - RETRY    → re-dispatch "Crivo2 Producer" (attempt+1) with the distilled error
+#   - RETRY    → re-dispatch "Opt Producer" (attempt+1) with the distilled error
 #                and the previous patch so it can fix the failure.
 #   - ACCEPT / REJECT / ESCALATE → file (or comment) the terminal report issue.
-# This is the only Crivo2 component that holds actions:write / issues:write.
-name: Crivo2 Act
+# This is the only Opt component that holds actions:write / issues:write.
+name: Opt Act
 
 on:
   workflow_run:
-    workflows: ["Crivo2 Orchestrator"]
+    workflows: ["Opt Orchestrator"]
     types: [completed]
     branches: [main]
 
@@ -30,8 +30,8 @@ jobs:
         id: dl
         uses: actions/download-artifact@v4
         with:
-          name: crivo2-decision
-          path: /tmp/crivo2-decision
+          name: opt-decision
+          path: /tmp/opt-decision
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
         continue-on-error: true
@@ -40,10 +40,10 @@ jobs:
         id: loc
         run: |
           set -uo pipefail
-          DEC="$(find /tmp/crivo2-decision -type f -name decision.json | head -1 || true)"
-          STA="$(find /tmp/crivo2-decision -type f -name status.json | head -1 || true)"
-          PAT="$(find /tmp/crivo2-decision -type f -name prev_patch.diff | head -1 || true)"
-          REP="$(find /tmp/crivo2-decision -type f -name report.md | head -1 || true)"
+          DEC="$(find /tmp/opt-decision -type f -name decision.json | head -1 || true)"
+          STA="$(find /tmp/opt-decision -type f -name status.json | head -1 || true)"
+          PAT="$(find /tmp/opt-decision -type f -name prev_patch.diff | head -1 || true)"
+          REP="$(find /tmp/opt-decision -type f -name report.md | head -1 || true)"
           if [ -z "$DEC" ]; then
             echo "No decision.json found — nothing to do."
             echo "have=false" >> "$GITHUB_OUTPUT"; exit 0
@@ -66,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           # Defense in depth: never retry past the budget even if the agent says RETRY.
-          python3 - "$DEC" "$STA" "$PAT" <<'PY' > /tmp/crivo2-dispatch.json
+          python3 - "$DEC" "$STA" "$PAT" <<'PY' > /tmp/opt-dispatch.json
           import json, sys
           dec = json.load(open(sys.argv[1]))
           sta = json.load(open(sys.argv[2])) if sys.argv[2] else {}
@@ -91,13 +91,13 @@ jobs:
           print(json.dumps({"ref": "main", "inputs": inputs}))
           PY
 
-          if python3 -c "import json,sys; sys.exit(0 if json.load(open('/tmp/crivo2-dispatch.json')).get('_escalate') else 1)"; then
+          if python3 -c "import json,sys; sys.exit(0 if json.load(open('/tmp/opt-dispatch.json')).get('_escalate') else 1)"; then
             echo "Retry budget exhausted — escalating instead."
             echo "ACTION=ESCALATE" >> "$GITHUB_ENV"
           else
-            echo "Dispatching Crivo2 Producer (attempt $(python3 -c "import json;print(json.load(open('/tmp/crivo2-dispatch.json'))['inputs']['attempt'])"))..."
-            gh api -X POST "repos/$REPO/actions/workflows/crivo2-producer.lock.yml/dispatches" \
-              --input /tmp/crivo2-dispatch.json
+            echo "Dispatching Opt Producer (attempt $(python3 -c "import json;print(json.load(open('/tmp/opt-dispatch.json'))['inputs']['attempt'])"))..."
+            gh api -X POST "repos/$REPO/actions/workflows/opt-producer.lock.yml/dispatches" \
+              --input /tmp/opt-dispatch.json
             echo "✅ Producer retry dispatched."
           fi
 
@@ -127,34 +127,34 @@ jobs:
           SPEC_FILE="$(python3 -c "import json;print(json.load(open('$STA')).get('spec_file','spec'))" 2>/dev/null || echo spec)"
           SPEC_STEM="$(basename "${SPEC_FILE:-spec}" .yaml)"
           RUN_ID="${{ github.run_id }}"
-          BRANCH="crivo2/${SPEC_STEM}-${RUN_ID}"
+          BRANCH="opt/${SPEC_STEM}-${RUN_ID}"
 
           [ -n "${PAT:-}" ] && [ -s "$PAT" ] || fail "no patch available to open a PR"
           [ -n "$HEAD_SHA" ] || fail "status.json has no head_sha to branch from"
 
-          git config user.name  "crivo2-bot"
-          git config user.email "crivo2-bot@users.noreply.github.com"
+          git config user.name  "opt-bot"
+          git config user.email "opt-bot@users.noreply.github.com"
 
           # Branch from the exact SHA the patch was generated + benchmarked on.
           git fetch --no-tags origin "$HEAD_SHA" 2>/dev/null || true
-          git checkout -B "$BRANCH" "$HEAD_SHA" 2>/tmp/crivo2-co.err || fail "could not checkout head_sha $HEAD_SHA: $(cat /tmp/crivo2-co.err 2>/dev/null)"
+          git checkout -B "$BRANCH" "$HEAD_SHA" 2>/tmp/opt-co.err || fail "could not checkout head_sha $HEAD_SHA: $(cat /tmp/opt-co.err 2>/dev/null)"
 
-          if ! git apply --whitespace=nowarn "$PAT" 2>/tmp/crivo2-apply.err; then
-            fail "git apply of the reviewed patch failed: $(cat /tmp/crivo2-apply.err 2>/dev/null)"
+          if ! git apply --whitespace=nowarn "$PAT" 2>/tmp/opt-apply.err; then
+            fail "git apply of the reviewed patch failed: $(cat /tmp/opt-apply.err 2>/dev/null)"
           fi
           git add -A
           git commit -q \
-            -m "crivo2: $SPEC_STEM — accepted optimization" \
-            -m "Auto-generated by the Crivo2 pipeline (producer → benchmark → orchestrator). Source SHA: $HEAD_SHA. Orchestrator run: $RUN_URL" \
+            -m "opt: $SPEC_STEM — accepted optimization" \
+            -m "Auto-generated by the Opt pipeline (producer → benchmark → orchestrator). Source SHA: $HEAD_SHA. Orchestrator run: $RUN_URL" \
             -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" \
             || fail "nothing to commit (empty patch?)"
 
-          git push -f origin "$BRANCH" 2>/tmp/crivo2-push.err || fail "git push failed: $(cat /tmp/crivo2-push.err 2>/dev/null)"
+          git push -f origin "$BRANCH" 2>/tmp/opt-push.err || fail "git push failed: $(cat /tmp/opt-push.err 2>/dev/null)"
 
-          TITLE="$(python3 -c "import json;d=json.load(open('$DEC'));print(d.get('issue_title') or 'crivo2: accepted optimization')")"
-          PRBODY=/tmp/crivo2-pr.md
+          TITLE="$(python3 -c "import json;d=json.load(open('$DEC'));print(d.get('issue_title') or 'opt: accepted optimization')")"
+          PRBODY=/tmp/opt-pr.md
           {
-            echo "## ✅ Crivo2 — accepted optimization (\`$SPEC_STEM\`)"
+            echo "## ✅ Opt — accepted optimization (\`$SPEC_STEM\`)"
             echo
             python3 -c "import json;d=json.load(open('$DEC'));print(d.get('issue_body') or d.get('reason') or '')"
             echo
@@ -163,23 +163,23 @@ jobs:
             if [ -n "${REP:-}" ] && [ -f "$REP" ]; then
               echo; echo "---"; echo; echo "## 📊 Benchmark report"; echo; cat "$REP"
             fi
-            printf '\n---\n*Opened by crivo2-act from %s*\n' "$RUN_URL"
+            printf '\n---\n*Opened by opt-act from %s*\n' "$RUN_URL"
           } > "$PRBODY"
 
           PR_URL="$(gh pr create --repo "$REPO" --base main --head "$BRANCH" \
-            --title "$TITLE" --body-file "$PRBODY" 2>/tmp/crivo2-pr.err)" \
-            || fail "gh pr create failed: $(cat /tmp/crivo2-pr.err 2>/dev/null)"
+            --title "$TITLE" --body-file "$PRBODY" 2>/tmp/opt-pr.err)" \
+            || fail "gh pr create failed: $(cat /tmp/opt-pr.err 2>/dev/null)"
           echo "✅ Opened PR: $PR_URL"
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
 
-          # Comment the PR link on the standing crivo2 tracking issue.
-          gh label create crivo2 --repo "$REPO" --color 1d76db --force >/dev/null 2>&1 || true
-          ISSUE="$(gh issue list --repo "$REPO" --label crivo2 --state open --limit 1 --json number --jq '.[0].number' 2>/dev/null || true)"
-          CMT="✅ **Accepted** \`$SPEC_STEM\` — opened PR $PR_URL (base \`$HEAD_SHA\`). Filed by crivo2-act from $RUN_URL"
+          # Comment the PR link on the standing opt tracking issue.
+          gh label create opt --repo "$REPO" --color 1d76db --force >/dev/null 2>&1 || true
+          ISSUE="$(gh issue list --repo "$REPO" --label opt --state open --limit 1 --json number --jq '.[0].number' 2>/dev/null || true)"
+          CMT="✅ **Accepted** \`$SPEC_STEM\` — opened PR $PR_URL (base \`$HEAD_SHA\`). Filed by opt-act from $RUN_URL"
           if [ -n "$ISSUE" ] && [ "$ISSUE" != "null" ]; then
             gh issue comment "$ISSUE" --repo "$REPO" --body "$CMT" || true
           else
-            gh issue create --repo "$REPO" --title "[crivo2] Accepted: $SPEC_STEM" --label crivo2 --body "$CMT" || true
+            gh issue create --repo "$REPO" --title "[opt] Accepted: $SPEC_STEM" --label opt --body "$CMT" || true
           fi
 
       - name: Terminal — file the report issue
@@ -192,26 +192,26 @@ jobs:
         run: |
           set -euo pipefail
           ACTION="$ACTION"
-          TITLE="$(python3 -c "import json;d=json.load(open('$DEC'));print(d.get('issue_title') or '[crivo2] '+d.get('action','result'))")"
+          TITLE="$(python3 -c "import json;d=json.load(open('$DEC'));print(d.get('issue_title') or '[opt] '+d.get('action','result'))")"
 
-          BODY=/tmp/crivo2-issue.md
+          BODY=/tmp/opt-issue.md
           {
-            echo "## 🧭 Crivo2 Orchestrator verdict: $ACTION"
+            echo "## 🧭 Opt Orchestrator verdict: $ACTION"
             echo
             python3 -c "import json;d=json.load(open('$DEC'));print(d.get('issue_body') or d.get('reason') or '')"
             echo
             if [ -n "${REP:-}" ] && [ -f "$REP" ]; then
               echo "---"; echo; echo "## 📊 Benchmark report"; echo; cat "$REP"
             fi
-            printf '\n---\n*Filed by crivo2-act from %s*\n' "$RUN_URL"
+            printf '\n---\n*Filed by opt-act from %s*\n' "$RUN_URL"
           } > "$BODY"
 
-          gh label create crivo2 --repo "$REPO" --color 1d76db --force >/dev/null 2>&1 || true
-          ISSUE="$(gh issue list --repo "$REPO" --label crivo2 --state open --limit 1 --json number --jq '.[0].number' 2>/dev/null || true)"
+          gh label create opt --repo "$REPO" --color 1d76db --force >/dev/null 2>&1 || true
+          ISSUE="$(gh issue list --repo "$REPO" --label opt --state open --limit 1 --json number --jq '.[0].number' 2>/dev/null || true)"
           if [ -n "$ISSUE" ] && [ "$ISSUE" != "null" ]; then
             echo "Commenting on issue #$ISSUE"
             gh issue comment "$ISSUE" --repo "$REPO" --body-file "$BODY"
           else
-            echo "Creating a new crivo2 issue"
-            gh issue create --repo "$REPO" --title "$TITLE" --label crivo2 --body-file "$BODY"
+            echo "Creating a new opt issue"
+            gh issue create --repo "$REPO" --title "$TITLE" --label opt --body-file "$BODY"
           fi
