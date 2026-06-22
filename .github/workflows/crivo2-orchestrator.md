@@ -128,7 +128,7 @@ head -200 /tmp/crivo2/report.md 2>/dev/null || echo "(no report)"
 Key fields in `status.json`:
 - `ok` — true only if the patch applied, the patched compiler built, gates ran, and
   perf was collected.
-- `failed_phase` — `none` | `no_patch` | `empty_patch` | `apply` | `build`.
+- `failed_phase` — `none` | `no_patch` | `empty_patch` | `apply` | `fuzz_break` | `build`.
 - `attempt` / `max_retries` — the current attempt and the retry budget.
 - `error_log` — the apply/compile error (when failed).
 - `gates` — style / vet / security / race / tests, plus `bce_baseline` / `bce_patched`.
@@ -158,11 +158,14 @@ Key fields in `status.json`:
 
 Apply this policy:
 
-1. **Benchmark failed** (`ok == false`, `failed_phase` is `apply`/`build`/`empty_patch`/`no_patch`):
+1. **Benchmark failed** (`ok == false`, `failed_phase` is `apply`/`fuzz_break`/`build`/`empty_patch`/`no_patch`):
    - If `attempt < max_retries` → **RETRY**. Distill `error_log` into a short, concrete
      `error_context` (the key compiler/apply error and the likely cause) that will help
      the producer fix it on the next attempt. Do not include the whole log — extract the
-     decisive lines.
+     decisive lines. For `fuzz_break`, the `error_log` contains the break `kind`
+     (compile_hang / compile_ice / runtime_hang / runtime_fail / miscompile) and a
+     minimized Go repro — quote the repro and the kind so the producer makes the new
+     optimization reasoning sound (or correctly bounded/terminating) for that case.
    - If `attempt >= max_retries` → **ESCALATE** (retry budget exhausted).
 
 2. **Benchmark succeeded** (`ok == true`): the `expectation` gate is authoritative.

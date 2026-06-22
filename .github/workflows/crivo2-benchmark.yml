@@ -16,7 +16,7 @@ name: Crivo2 Benchmark
 
 on:
   workflow_run:
-    workflows: ["Crivo2 Producer"]
+    workflows: ["Crivo2 Fuzzer"]
     types: [completed]
     branches: [main]
 
@@ -99,8 +99,54 @@ jobs:
             echo "apply_ok=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Select Go bootstrap toolchain
+      - name: Compiler-fuzz gate (Crivo2 Fuzzer verdict)
+        id: fuzz
+        # The Crivo2 Fuzzer already applied this exact patch, built baseline + patched
+        # Go, and differentially compiled/ran a random + agent-authored corpus. If it
+        # broke the patched compiler (hang / ICE / build-fail / miscompile) we must NOT
+        # spend self-hosted PMU time on the sweep — short-circuit to failed_phase=fuzz_break
+        # so the orchestrator RETRYs the producer with the repro as error_context.
         if: steps.apply.outputs.apply_ok == 'true'
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/crivo2
+          FS=/tmp/crivo2-patch/fuzz_status.json
+          if [ ! -s "$FS" ]; then
+            echo "No fuzz_status.json in the artifact — treating as no break (fuzzer skipped or absent)."
+            echo "fuzz_ok=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "--- fuzz_status.json ---"; cat "$FS"
+          cp "$FS" /tmp/crivo2/fuzz_status.json 2>/dev/null || true
+          BROKEN=$(python3 -c "import json;print(json.load(open('$FS')).get('broken') is True)" 2>/dev/null || echo False)
+          if [ "$BROKEN" = "True" ]; then
+            KIND=$(python3 -c "import json;print(json.load(open('$FS')).get('kind',''))" 2>/dev/null || echo unknown)
+            FILE=$(python3 -c "import json;print(json.load(open('$FS')).get('file',''))" 2>/dev/null || echo "")
+            DETAIL=$(python3 -c "import json;print(json.load(open('$FS')).get('detail',''))" 2>/dev/null || echo "")
+            echo "fuzz_break" > /tmp/crivo2/failed_phase.txt
+            {
+              echo "The compiler-fuzz stage broke the patched compiler before benchmarking."
+              echo "kind: $KIND"
+              echo "file: $FILE"
+              echo "detail: $DETAIL"
+              if [ -f /tmp/crivo2-patch/fuzz_repro/repro.go ]; then
+                echo "--- minimized repro (repro.go) ---"
+                sed -n '1,200p' /tmp/crivo2-patch/fuzz_repro/repro.go
+              fi
+              if [ -f /tmp/crivo2-patch/fuzz_repro/diff.txt ]; then
+                echo "--- output divergence ---"
+                sed -n '1,40p' /tmp/crivo2-patch/fuzz_repro/diff.txt
+              fi
+            } > /tmp/crivo2/error_log.txt
+            echo "❌ Fuzz break ($KIND) — skipping build + sweep."
+            echo "fuzz_ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "✅ Fuzzer reported no break — proceeding to benchmark."
+            echo "fuzz_ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Select Go bootstrap toolchain
+        if: steps.apply.outputs.apply_ok == 'true' && steps.fuzz.outputs.fuzz_ok != 'false'
         run: |
           set -euo pipefail
           if [ -x "$HOME/src/go/bin/go" ]; then
@@ -117,7 +163,7 @@ jobs:
           echo "Using bootstrap Go: $("$GOBIN_DIR/go" version)"
 
       - name: Bootstrap benchmarking toolchain
-        if: steps.apply.outputs.apply_ok == 'true'
+        if: steps.apply.outputs.apply_ok == 'true' && steps.fuzz.outputs.fuzz_ok != 'false'
         run: |
           set -euo pipefail
           python3 -m venv /tmp/crivo-venv
@@ -138,7 +184,7 @@ jobs:
 
       - name: Build baseline + patched compilers
         id: build_compilers
-        if: steps.apply.outputs.apply_ok == 'true'
+        if: steps.apply.outputs.apply_ok == 'true' && steps.fuzz.outputs.fuzz_ok != 'false'
         run: |
           set -euo pipefail
           export PATH="$(go env GOPATH)/bin:$PATH"
