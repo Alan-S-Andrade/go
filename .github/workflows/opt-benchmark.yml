@@ -673,34 +673,91 @@ jobs:
             /tmp/opt-report/issue_body.md
           if-no-files-found: ignore
 
-      - name: Dispatch the orchestrator (chain-depth reset)
-        # Trigger the orchestrator via workflow_dispatch instead of letting it
-        # auto-fire on our workflow_run. GitHub only auto-triggers ~3 chained
-        # workflow_run hops, and the chain producer -> fuzzer -> benchmark ->
-        # orchestrator -> act is 4 hops, which silently drops the final act run.
-        # workflow_dispatch is exempt from the GITHUB_TOKEN recursion guard, so this
-        # dispatch starts the orchestrator AND the orchestrator's completion still
-        # emits the workflow_run that drives act — resetting the chain depth. This
-        # workflow is a plain (non-gh-aw) workflow, so it can hold actions:write and
-        # dispatch with github.token; no extra PAT is required.
+      - name: Dispatch the orchestrator, then dispatch act when it finishes
+        # The terminal two stages are driven by explicit workflow_dispatch, NOT
+        # workflow_run. Reason: a GITHUB_TOKEN-initiated run does NOT emit
+        # workflow_run events that trigger other workflows (GitHub's recursion
+        # guard), and workflow_dispatch IS exempt from that guard. So:
+        #   1. dispatch the orchestrator (workflow_dispatch, github.token) — runs;
+        #   2. poll it to completion here;
+        #   3. dispatch act (workflow_dispatch, github.token) with the orchestrator
+        #      run id — also runs, and act downloads the opt-decision bundle from it.
+        # This makes the final hops deterministic and needs no extra PAT. (Before,
+        # act was triggered by the orchestrator's workflow_run, which never fired
+        # because the orchestrator was github.token-dispatched.)
         if: always()
+        timeout-minutes: 45
         env:
           GH_TOKEN: ${{ github.token }}
           BENCH_RUN_ID: ${{ github.run_id }}
           BENCH_CONCLUSION: ${{ job.status }}
           REPO: ${{ github.repository }}
+          API: https://api.github.com
         run: |
           set -uo pipefail
+          api_post() { # $1=path  $2=json-body  -> echoes http code, body to /tmp/resp
+            curl -sS -o /tmp/resp.txt -w '%{http_code}' -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "$API/repos/${REPO}/$1" -d "$2"
+          }
+          api_get() { # $1=path  -> body on stdout
+            curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" "$API/repos/${REPO}/$1"
+          }
+
+          # --- 1. Dispatch the orchestrator -------------------------------------
+          DISPATCH_EPOCH=$(date -u +%s)
           echo "Dispatching opt-orchestrator (bench_run_id=$BENCH_RUN_ID conclusion=$BENCH_CONCLUSION)"
-          code=$(curl -sS -o /tmp/dispatch_resp.txt -w '%{http_code}' -X POST \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${REPO}/actions/workflows/opt-orchestrator.lock.yml/dispatches" \
-            -d "{\"ref\":\"main\",\"inputs\":{\"bench_run_id\":\"${BENCH_RUN_ID}\",\"bench_conclusion\":\"${BENCH_CONCLUSION}\"}}")
-          echo "HTTP $code"; cat /tmp/dispatch_resp.txt 2>/dev/null || true
+          code=$(api_post "actions/workflows/opt-orchestrator.lock.yml/dispatches" \
+            "{\"ref\":\"main\",\"inputs\":{\"bench_run_id\":\"${BENCH_RUN_ID}\",\"bench_conclusion\":\"${BENCH_CONCLUSION}\"}}")
+          echo "orchestrator dispatch HTTP $code"; cat /tmp/resp.txt 2>/dev/null || true
           if [ "$code" != "204" ]; then
-            echo "::warning::Orchestrator dispatch returned HTTP $code (expected 204)."
+            echo "::error::Orchestrator dispatch returned HTTP $code (expected 204); cannot drive act."
+            exit 0
+          fi
+          echo "✅ Orchestrator dispatched."
+
+          # --- 2. Find the orchestrator run we just created ---------------------
+          # workflow_dispatch returns no run id, so locate the newest orchestrator
+          # workflow_dispatch run created at/after our dispatch timestamp. The
+          # orchestrator's concurrency group serializes runs, so this is unambiguous.
+          ORCH_RUN_ID=""
+          FLOOR=$((DISPATCH_EPOCH-10))
+          for i in $(seq 1 30); do
+            sleep 6
+            body=$(api_get "actions/workflows/opt-orchestrator.lock.yml/runs?event=workflow_dispatch&per_page=20")
+            ORCH_RUN_ID=$(printf '%s' "$body" | FLOOR="$FLOOR" python3 -c "import json,sys,os,datetime as d; f=int(os.environ['FLOOR']); ep=lambda s:int(d.datetime.strptime(s,'%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=d.timezone.utc).timestamp()); r=[x for x in (json.load(sys.stdin).get('workflow_runs',[]) or []) if ep(x['created_at'])>=f]; r.sort(key=lambda x:x['created_at']); print(r[-1]['id'] if r else '')" 2>/dev/null)
+            [ -n "$ORCH_RUN_ID" ] && break
+            echo "  ...waiting for orchestrator run to appear ($i)"
+          done
+          if [ -z "$ORCH_RUN_ID" ]; then
+            echo "::error::Could not locate the dispatched orchestrator run; act will not be dispatched."
+            exit 0
+          fi
+          echo "Orchestrator run id: $ORCH_RUN_ID ($API/../actions/runs/$ORCH_RUN_ID)"
+
+          # --- 3. Poll the orchestrator to completion ---------------------------
+          ORCH_STATUS=""
+          for i in $(seq 1 160); do  # up to ~160*15s = 40 min
+            body=$(api_get "actions/runs/$ORCH_RUN_ID")
+            ORCH_STATUS=$(printf '%s' "$body" | python3 -c "import json,sys;print(json.load(sys.stdin).get('status',''))" 2>/dev/null)
+            ORCH_CONCL=$(printf '%s' "$body" | python3 -c "import json,sys;print(json.load(sys.stdin).get('conclusion') or '')" 2>/dev/null)
+            [ "$ORCH_STATUS" = "completed" ] && { echo "Orchestrator completed: $ORCH_CONCL"; break; }
+            sleep 15
+          done
+          if [ "$ORCH_STATUS" != "completed" ]; then
+            echo "::warning::Orchestrator did not complete within the poll window; dispatching act anyway."
+          fi
+
+          # --- 4. Dispatch act with the orchestrator run id ---------------------
+          code=$(api_post "actions/workflows/opt-act.yml/dispatches" \
+            "{\"ref\":\"main\",\"inputs\":{\"orchestrator_run_id\":\"${ORCH_RUN_ID}\",\"head_branch\":\"main\"}}")
+          echo "act dispatch HTTP $code"; cat /tmp/resp.txt 2>/dev/null || true
+          if [ "$code" != "204" ]; then
+            echo "::error::Act dispatch returned HTTP $code (expected 204)."
           else
-            echo "✅ Orchestrator dispatched."
+            echo "✅ Act dispatched (orchestrator_run_id=$ORCH_RUN_ID)."
           fi

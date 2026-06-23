@@ -10,10 +10,23 @@
 name: Opt Act
 
 on:
-  workflow_run:
-    workflows: ["Opt Orchestrator"]
-    types: [completed]
-    branches: [main]
+  # Dispatched explicitly by the benchmark stage once the orchestrator it kicked
+  # off has finished. We use workflow_dispatch (not workflow_run) because the
+  # orchestrator is itself started via a github.token workflow_dispatch, and a
+  # GITHUB_TOKEN-initiated run does NOT emit workflow_run events that trigger
+  # other workflows (GitHub's recursion guard). workflow_dispatch IS exempt from
+  # that guard, so this fires reliably even when dispatched with github.token.
+  workflow_dispatch:
+    inputs:
+      orchestrator_run_id:
+        description: "Run id of the completed Opt Orchestrator run that uploaded the opt-decision bundle."
+        required: true
+        type: string
+      head_branch:
+        description: "Branch the orchestrator ran on (used as the initial checkout ref; the ACCEPT step re-checks-out the exact head_sha)."
+        required: false
+        type: string
+        default: "main"
 
 permissions:
   contents: write
@@ -23,7 +36,6 @@ permissions:
 
 jobs:
   act:
-    if: github.event.workflow_run.conclusion != 'cancelled'
     runs-on: ubuntu-latest
     steps:
       - name: Download the orchestrator's decision bundle
@@ -32,7 +44,7 @@ jobs:
         with:
           name: opt-decision
           path: /tmp/opt-decision
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ inputs.orchestrator_run_id }}
           github-token: ${{ github.token }}
         continue-on-error: true
 
@@ -105,7 +117,7 @@ jobs:
         if: steps.loc.outputs.have == 'true' && env.ACTION == 'ACCEPT'
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_branch }}
+          ref: ${{ inputs.head_branch }}
           fetch-depth: 0
           token: ${{ github.token }}
 
@@ -115,7 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.orchestrator_run_id }}
           ACTOR: ${{ github.actor }}
         run: |
           set -uo pipefail
@@ -188,7 +200,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.orchestrator_run_id }}
         run: |
           set -euo pipefail
           ACTION="$ACTION"
