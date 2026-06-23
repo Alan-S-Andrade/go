@@ -81,10 +81,37 @@ export GOTOOLCHAIN=local
 export GOROOT
 export PATH="$GOROOT/bin:$ETCD_DIR:$PATH"
 
+# ---- locate a real etcd binary -------------------------------------------------
+# The scheduler_perf and apiserver integration benchmarks start an EMBEDDED etcd
+# via k8s.io/kubernetes/test/integration/framework, which execs `etcd` via a PATH
+# lookup. Two things otherwise break that lookup:
+#   1) the default ETCD_DIR ($BUILD/etcd) can be empty (etcd lives elsewhere), and
+#   2) we profile under `sudo perf`, and sudo's secure_path RESETS PATH — so any
+#      directory we export here is stripped inside the profiled process.
+# So we resolve a real etcd binary now and force its directory onto PATH *inside*
+# every sudo-wrapped command (see perf_capture*). Without this the benchmark dies
+# in ~0.07s with "could not find etcd in PATH" and records garbage counters.
+ETCD_BIN="${ETCD_BIN:-}"
+[ -n "$ETCD_BIN" ] && [ ! -x "$ETCD_BIN" ] && ETCD_BIN=""
+[ -z "$ETCD_BIN" ] && ETCD_BIN="$(command -v etcd 2>/dev/null || true)"
+for _cand in "$ETCD_DIR/etcd" "$HOME/etcd/bin/etcd" "$ETCD_DIR/bin/etcd"; do
+  [ -z "$ETCD_BIN" ] && [ -x "$_cand" ] && ETCD_BIN="$_cand"
+done
+ETCD_PATH_DIR="${ETCD_BIN:+$(dirname "$ETCD_BIN")}"
+# PATH forced into every profiled (sudo'd) process: real etcd dir first, then the
+# variant's go, the configured ETCD_DIR, and the standard sudo secure_path dirs.
+RUN_PATH="${ETCD_PATH_DIR:+$ETCD_PATH_DIR:}$GOROOT/bin:$ETCD_DIR:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
 echo "===================================================================="
 echo "profile_variant: VARIANT=$VARIANT  go=$("$GO" version 2>/dev/null || echo "$GO")"
 echo "  KUBE_SRC=$KUBE_SRC  ETCD_DIR=$ETCD_DIR  REPORT_ROOT=$REPORT_ROOT"
+echo "  etcd=${ETCD_BIN:-<NOT FOUND — integration benchmarks will fail>}"
 echo "===================================================================="
+
+if [ -z "$ETCD_BIN" ]; then
+  echo "::warning::no etcd binary found (looked in ETCD_DIR, \$HOME/etcd/bin, PATH);" \
+       "scheduler_perf/apiserver will fail to start their embedded etcd."
+fi
 
 if ! command -v perf >/dev/null 2>&1; then
   echo "perf not available — cannot profile frontend benchmarks; skipping."
@@ -101,11 +128,13 @@ rep_outfile() {
 }
 
 # perf_capture <outfile> <command...>  -- run a command under perf stat (text
-# format) with the canonical events, profiling just that process subtree.
+# format) with the canonical events, profiling just that process subtree. We force
+# RUN_PATH via `env` because sudo's secure_path resets PATH (so the integration
+# framework can still find `etcd`).
 perf_capture() {
   local out="$1"; shift
   mkdir -p "$(dirname "$out")"
-  sudo perf stat -e "$PERF_EVENTS" -M "$PERF_TMA" -o "$out" -- "$@" >/dev/null 2>&1
+  sudo perf stat -e "$PERF_EVENTS" -M "$PERF_TMA" -o "$out" -- env "PATH=$RUN_PATH" "$@" >/dev/null 2>&1
 }
 
 # perf_capture_pid <outfile> <pid> <window-seconds>  -- attach perf to a live
@@ -122,7 +151,7 @@ perf_capture_pid() {
 perf_capture_log() {
   local out="$1" log="$2"; shift 2
   mkdir -p "$(dirname "$out")"
-  sudo perf stat -e "$PERF_EVENTS" -M "$PERF_TMA" -o "$out" -- "$@" >"$log" 2>&1
+  sudo perf stat -e "$PERF_EVENTS" -M "$PERF_TMA" -o "$out" -- env "PATH=$RUN_PATH" "$@" >"$log" 2>&1
 }
 
 # perf_window_seconds <outfile>  -- echo the "seconds time elapsed" wall window
@@ -132,6 +161,35 @@ perf_window_seconds() {
   local v
   v="$(awk '/seconds time elapsed/ {gsub(/,/,"",$1); print $1+0; exit}' "$1" 2>/dev/null)"
   echo "${v:-0}"
+}
+
+# capture_valid <outfile> <label> <min_window> <settle> <max_tries> -- <command...>
+# Run <command...> under perf, but only ACCEPT a trial whose perf wall window is
+# >= <min_window>s. A too-short window means the workload never really ran (e.g.
+# the integration framework could not start its embedded etcd), so its counters
+# are garbage and must not be averaged in. On a short window we wait <settle>s
+# (let any half-started etcd/apiserver release its ports) and retry up to
+# <max_tries>. The child's stdout/stderr go to <outfile>.run.log for diagnosis.
+# Returns 0 with <outfile> kept on success; on persistent failure removes
+# <outfile> and returns 1 (so the trial is simply dropped, never poisoning the
+# average).
+capture_valid() {
+  local out="$1" label="$2" min_window="$3" settle="$4" max_tries="$5"; shift 5
+  local log="$out.run.log" try win
+  for try in $(seq 1 "$max_tries"); do
+    sleep "$settle"
+    perf_capture_log "$out" "$log" "$@"
+    win="$(perf_window_seconds "$out")"
+    if awk -v w="$win" -v m="$min_window" 'BEGIN{exit !(w>=m)}'; then
+      echo "  $label ok (window ${win}s, try $try/$max_tries)"
+      return 0
+    fi
+    echo "  $label INVALID: window ${win}s < ${min_window}s (try $try/$max_tries) — workload failed to start; retrying"
+    tail -4 "$log" 2>/dev/null | sed 's/^/      | /'
+  done
+  echo "  $label produced no valid >= ${min_window}s window after $max_tries tries — dropping trial (will not poison the average)"
+  rm -f "$out"
+  return 1
 }
 
 build_test_bin() {
@@ -149,16 +207,19 @@ sched_perf() {
     echo "  scheduler_perf build failed:"; tail -8 "$bin.build.log" 2>/dev/null
     return 0
   fi
-  echo "==> [$VARIANT] profiling scheduler_perf x$REPS (SchedulingBasic/$SCHED_NODES)"
+  # scheduler_perf also spins up an embedded etcd via the integration framework,
+  # so it needs etcd on PATH (handled by RUN_PATH) and is subject to the same
+  # failed-start window check as apiserver.
+  local min_window="${SCHED_MIN_WINDOW:-2}" settle="${SCHED_SETTLE:-3}" max_tries="${SCHED_MAX_TRIES:-4}"
+  echo "==> [$VARIANT] profiling scheduler_perf x$REPS (SchedulingBasic/$SCHED_NODES); valid window >= ${min_window}s"
   local i out
   for i in $(seq 1 "$REPS"); do
     out="$(rep_outfile "$d" "$i")"
-    perf_capture "$out" bash -c \
+    capture_valid "$out" "scheduler_perf run $i/$REPS" "$min_window" "$settle" "$max_tries" bash -c \
       "cd '$KUBE_SRC/test/integration/scheduler_perf' && \
        '$bin' -test.run='^\$' \
          -test.bench='BenchmarkPerfScheduling/SchedulingBasic/$SCHED_NODES' \
-         -test.benchtime=1x -perf-scheduling-label-filter=performance" \
-      || echo "  scheduler_perf run $i/$REPS failed"
+         -test.benchtime=1x -perf-scheduling-label-filter=performance"
   done
   echo "  --- scheduler_perf/$VARIANT perf_stat (trial 1 of $REPS) ---"; sed -n '1,40p' "$d/perf_stat.txt" 2>/dev/null
 }
@@ -172,12 +233,12 @@ apiserver() {
     echo "  apiserver build failed:"; tail -8 "$bin.build.log" 2>/dev/null
     return 0
   fi
-  # The apiserver micro-benchmark runs an EMBEDDED etcd + kube-apiserver. Back to
-  # back trials race on those listen ports: if the previous trial's embedded etcd
-  # has not torn down, the next binary exits in a fraction of a second and perf
-  # records garbage counters (the 0.074s-window bug that produced bogus IPC). So
-  # we (a) wait for ports to free between trials, (b) reject any run whose perf
-  # window is implausibly short, and (c) retry such a run a few times.
+  # The apiserver micro-benchmark runs an EMBEDDED etcd + kube-apiserver. It needs
+  # etcd on PATH (handled by RUN_PATH); if etcd can't start (or a prior trial's
+  # etcd still holds its ports) the binary exits in a fraction of a second and perf
+  # records garbage counters. So we reject any run whose perf window is implausibly
+  # short, wait for ports to free, and retry — dropping a trial that never yields a
+  # valid window rather than averaging in garbage.
   local bt_secs min_window
   bt_secs="${APISERVER_BENCHTIME%s}"; case "$bt_secs" in ''|*[!0-9.]*) bt_secs=10 ;; esac
   min_window="${APISERVER_MIN_WINDOW:-}"
@@ -186,31 +247,13 @@ apiserver() {
   fi
   local settle="${APISERVER_SETTLE:-5}" max_tries="${APISERVER_MAX_TRIES:-4}"
   echo "==> [$VARIANT] profiling apiserver x$REPS (FieldValidation/Post/post-strict-validation); valid window >= ${min_window}s, settle ${settle}s, up to ${max_tries} tries/trial"
-  local i out log try win ok
+  local i out
   for i in $(seq 1 "$REPS"); do
     out="$(rep_outfile "$d" "$i")"
-    log="$out.run.log"
-    ok=0
-    for try in $(seq 1 "$max_tries"); do
-      # let any embedded etcd/apiserver from the previous run release its ports
-      sleep "$settle"
-      perf_capture_log "$out" "$log" bash -c \
-        "'$bin' -test.run='^\$' \
-           -test.bench='BenchmarkFieldValidation/Post/post-strict-validation\$' \
-           -test.benchtime='$APISERVER_BENCHTIME'"
-      win="$(perf_window_seconds "$out")"
-      if awk -v w="$win" -v m="$min_window" 'BEGIN{exit !(w>=m)}'; then
-        ok=1
-        echo "  apiserver run $i/$REPS ok (window ${win}s)"
-        break
-      fi
-      echo "  apiserver run $i/$REPS attempt $try/$max_tries INVALID: window ${win}s < ${min_window}s (embedded etcd/apiserver likely failed to start); retrying"
-      tail -5 "$log" 2>/dev/null | sed 's/^/      | /'
-    done
-    if [ "$ok" -ne 1 ]; then
-      echo "  apiserver run $i/$REPS produced no valid window after $max_tries attempts — dropping this trial so it cannot poison the average"
-      rm -f "$out"
-    fi
+    capture_valid "$out" "apiserver run $i/$REPS" "$min_window" "$settle" "$max_tries" bash -c \
+      "'$bin' -test.run='^\$' \
+         -test.bench='BenchmarkFieldValidation/Post/post-strict-validation\$' \
+         -test.benchtime='$APISERVER_BENCHTIME'"
   done
   echo "  --- apiserver/$VARIANT perf_stat (trial 1 of $REPS) ---"; sed -n '1,40p' "$d/perf_stat.txt" 2>/dev/null
 }
