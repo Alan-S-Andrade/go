@@ -37,6 +37,12 @@
 #   PERF_TMA             comma-separated perf -M metrics (defaults match HotelReservation)
 #   SCHED_NODES          scheduler_perf node count label (default 5000Nodes)
 #   APISERVER_BENCHTIME  apiserver -test.benchtime (default 10s)
+#   APISERVER_MIN_WINDOW minimum valid perf wall window for an apiserver trial,
+#                        seconds (default = APISERVER_BENCHTIME/2, min 3); a run
+#                        shorter than this is treated as a failed (port-race) run
+#   APISERVER_SETTLE     seconds to wait before each apiserver trial so the prior
+#                        trial's embedded etcd/apiserver frees its ports (default 5)
+#   APISERVER_MAX_TRIES  max attempts to obtain one valid apiserver trial (default 4)
 #   REPS                 number of measured repetitions per benchmark (default 3)
 #   ETCD_CONNS           etcd benchmark gRPC connections (default 100)
 #   ETCD_CLIENTS         etcd benchmark concurrent clients (default 1000)
@@ -110,6 +116,24 @@ perf_capture_pid() {
   sudo perf stat -e "$PERF_EVENTS" -M "$PERF_TMA" -o "$out" -p "$pid" -- sleep "$window" >/dev/null 2>&1
 }
 
+# perf_capture_log <outfile> <logfile> <command...>  -- like perf_capture but
+# tees the profiled command's own stdout/stderr to <logfile> instead of dropping
+# it, so a fast-exiting / failed micro-benchmark can be diagnosed.
+perf_capture_log() {
+  local out="$1" log="$2"; shift 2
+  mkdir -p "$(dirname "$out")"
+  sudo perf stat -e "$PERF_EVENTS" -M "$PERF_TMA" -o "$out" -- "$@" >"$log" 2>&1
+}
+
+# perf_window_seconds <outfile>  -- echo the "seconds time elapsed" wall window
+# perf recorded for a run (0 if missing/unparseable). A valid measurement must
+# cover a real window; a sub-second value means the workload never actually ran.
+perf_window_seconds() {
+  local v
+  v="$(awk '/seconds time elapsed/ {gsub(/,/,"",$1); print $1+0; exit}' "$1" 2>/dev/null)"
+  echo "${v:-0}"
+}
+
 build_test_bin() {
   # build_test_bin <pkg> <out-binary>
   local pkg="$1" outbin="$2"
@@ -148,15 +172,45 @@ apiserver() {
     echo "  apiserver build failed:"; tail -8 "$bin.build.log" 2>/dev/null
     return 0
   fi
-  echo "==> [$VARIANT] profiling apiserver x$REPS (FieldValidation/Post/post-strict-validation)"
-  local i out
+  # The apiserver micro-benchmark runs an EMBEDDED etcd + kube-apiserver. Back to
+  # back trials race on those listen ports: if the previous trial's embedded etcd
+  # has not torn down, the next binary exits in a fraction of a second and perf
+  # records garbage counters (the 0.074s-window bug that produced bogus IPC). So
+  # we (a) wait for ports to free between trials, (b) reject any run whose perf
+  # window is implausibly short, and (c) retry such a run a few times.
+  local bt_secs min_window
+  bt_secs="${APISERVER_BENCHTIME%s}"; case "$bt_secs" in ''|*[!0-9.]*) bt_secs=10 ;; esac
+  min_window="${APISERVER_MIN_WINDOW:-}"
+  if [ -z "$min_window" ]; then
+    min_window="$(awk -v b="$bt_secs" 'BEGIN{m=b/2; if(m<3)m=3; print m}')"
+  fi
+  local settle="${APISERVER_SETTLE:-5}" max_tries="${APISERVER_MAX_TRIES:-4}"
+  echo "==> [$VARIANT] profiling apiserver x$REPS (FieldValidation/Post/post-strict-validation); valid window >= ${min_window}s, settle ${settle}s, up to ${max_tries} tries/trial"
+  local i out log try win ok
   for i in $(seq 1 "$REPS"); do
     out="$(rep_outfile "$d" "$i")"
-    perf_capture "$out" bash -c \
-      "'$bin' -test.run='^\$' \
-         -test.bench='BenchmarkFieldValidation/Post/post-strict-validation\$' \
-         -test.benchtime='$APISERVER_BENCHTIME'" \
-      || echo "  apiserver run $i/$REPS failed"
+    log="$out.run.log"
+    ok=0
+    for try in $(seq 1 "$max_tries"); do
+      # let any embedded etcd/apiserver from the previous run release its ports
+      sleep "$settle"
+      perf_capture_log "$out" "$log" bash -c \
+        "'$bin' -test.run='^\$' \
+           -test.bench='BenchmarkFieldValidation/Post/post-strict-validation\$' \
+           -test.benchtime='$APISERVER_BENCHTIME'"
+      win="$(perf_window_seconds "$out")"
+      if awk -v w="$win" -v m="$min_window" 'BEGIN{exit !(w>=m)}'; then
+        ok=1
+        echo "  apiserver run $i/$REPS ok (window ${win}s)"
+        break
+      fi
+      echo "  apiserver run $i/$REPS attempt $try/$max_tries INVALID: window ${win}s < ${min_window}s (embedded etcd/apiserver likely failed to start); retrying"
+      tail -5 "$log" 2>/dev/null | sed 's/^/      | /'
+    done
+    if [ "$ok" -ne 1 ]; then
+      echo "  apiserver run $i/$REPS produced no valid window after $max_tries attempts — dropping this trial so it cannot poison the average"
+      rm -f "$out"
+    fi
   done
   echo "  --- apiserver/$VARIANT perf_stat (trial 1 of $REPS) ---"; sed -n '1,40p' "$d/perf_stat.txt" 2>/dev/null
 }

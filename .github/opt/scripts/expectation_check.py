@@ -32,7 +32,7 @@ Verdict:
 
 The measured improvement for each metric is read from frontend_score.json's
 `metrics` list (`improvement_pct`, already sign-normalized so + == patched is
-better, work-normalized per-instruction, and noise-banded).
+better, work-normalized per-instruction, averaged over repetitions).
 
 Usage:
     expectation_check.py --spec path/to/spec.yaml \

@@ -6,7 +6,7 @@ one aggregate verdict for the opt compiler-optimization pipeline.
 The pipeline now measures the patched compiler across several frontend-bound
 workloads (HotelReservation + the compiler-sensitive Kubernetes benchmarks
 scheduler_perf and apiserver). Each workload is scored independently by
-``frontend_tiered_score.py`` (baseline vs patched, work-normalized, noise-banded).
+``frontend_tiered_score.py`` (baseline vs patched, averaged over repetitions).
 This tool merges those per-workload scores into a single aggregate score that has
 the **same JSON schema** ``frontend_tiered_score.py`` emits, so the downstream
 ``expectation_check.py`` gate and the orchestrator keep working unchanged — they

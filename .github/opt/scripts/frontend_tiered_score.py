@@ -19,14 +19,21 @@ lower is better. Each metric is converted to a *signed improvement percent*
 (positive == patched is better), averaged within its tier, then combined with
 tier weights (T0 >> T1 > T2) into one headline score.
 
+Repetitions
+-----------
+Each binary (baseline and patched) is profiled REPS times (default 3). Every
+PMU is simply AVERAGED across those repetitions — `mean(run_1..run_N)` — before
+baseline is compared against patched. There is no statistical "noise band" or
+significance test: the verdict is a deterministic function of the averaged
+numbers. More repetitions just give a steadier average.
+
 The score is the deliverable; a recommended verdict (ACCEPT / NEUTRAL / REJECT)
 is also emitted. For frontend apps IPC is authoritative: a clear IPC regression
-forces REJECT regardless of the lower tiers, and changes within the noise band
-never trigger a rejection.
+(beyond the configured T0 tolerance) forces REJECT regardless of the lower tiers.
 
 Usage
 -----
-    # explicit files (repeat flags for multiple trials -> noise band)
+    # explicit files (repeat flags for multiple trials -> averaged)
     frontend_tiered_score.py \
         --baseline base1.txt [--baseline base2.txt ...] \
         --patched  pat1.txt  [--patched  pat2.txt  ...] \
@@ -49,7 +56,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass, field, asdict
-from statistics import mean, pstdev
+from statistics import mean
 
 # ── Metric registry ──────────────────────────────────────────────────────────
 # Each metric maps to one or more acceptable perf counter names (aliases across
@@ -86,13 +93,11 @@ HIGHER_IS_BETTER = {"IPC"}
 
 # Verdict tuning (percent units, on improvement_pct).
 DEFAULTS = {
-    "noise_band_pct": 1.0,     # |improvement| <= band  -> treated as noise
     "ipc_accept_pct": 0.30,    # IPC improvement >= this -> eligible to ACCEPT
     "ipc_reject_pct": 0.75,    # IPC regression  >= this -> force REJECT
     "score_accept": 0.25,      # weighted score >= this  -> ACCEPT
     "score_reject": -0.50,     # weighted score <= this  -> REJECT
     "clamp_pct": 100.0,        # clamp per-metric improvement to +/- this
-    "noise_k": 2.0,            # noise band = max(noise_band_pct, k * rel_stdev%)
 }
 
 
@@ -168,13 +173,11 @@ def metrics_for_run(run: dict[str, float]) -> dict[str, float]:
 class MetricResult:
     metric: str
     tier: str
-    baseline: float
-    patched: float
+    baseline: float                 # mean across baseline repetitions
+    patched: float                  # mean across patched repetitions
     unit: str
     improvement_pct: float          # sign-normalized: + == patched better
-    noise_band_pct: float
-    significant: bool
-    direction: str                  # "better" | "worse" | "noise" | "n/a"
+    direction: str                  # "better" | "worse" | "flat"
 
 
 @dataclass
@@ -192,14 +195,12 @@ class Score:
     missing_metrics: list[str] = field(default_factory=list)
 
 
-def _agg(runs: list[dict[str, float]], metric: str) -> tuple[float | None, float]:
-    """Return (mean, rel_stdev_pct) of `metric` across runs."""
+def _agg(runs: list[dict[str, float]], metric: str) -> float | None:
+    """Return the mean of `metric` across all repetitions (None if absent)."""
     vals = [m[metric] for r in runs for m in [metrics_for_run(r)] if metric in m]
     if not vals:
-        return None, 0.0
-    mu = mean(vals)
-    rel = (pstdev(vals) / abs(mu) * 100.0) if len(vals) > 1 and mu else 0.0
-    return mu, rel
+        return None
+    return mean(vals)
 
 
 def compute_score(baseline_runs: list[dict[str, float]],
@@ -216,8 +217,8 @@ def compute_score(baseline_runs: list[dict[str, float]],
 
     for tier, spec_t in TIERS.items():
         for metric in spec_t["metrics"]:
-            b_mu, b_rel = _agg(baseline_runs, metric)
-            p_mu, p_rel = _agg(patched_runs, metric)
+            b_mu = _agg(baseline_runs, metric)
+            p_mu = _agg(patched_runs, metric)
             if b_mu is None or p_mu is None or b_mu == 0:
                 missing.append(metric)
                 continue
@@ -227,15 +228,11 @@ def compute_score(baseline_runs: list[dict[str, float]],
             else:
                 imp = (b_mu - p_mu) / abs(b_mu) * 100.0
             imp = max(-cfg["clamp_pct"], min(cfg["clamp_pct"], imp))
-            band = max(cfg["noise_band_pct"], cfg["noise_k"] * max(b_rel, p_rel))
-            sig = abs(imp) > band
-            direction = "better" if (sig and imp > 0) else \
-                        "worse" if (sig and imp < 0) else "noise"
+            direction = "better" if imp > 0 else "worse" if imp < 0 else "flat"
             results.append(MetricResult(
                 metric=metric, tier=tier, baseline=b_mu, patched=p_mu,
                 unit=("IPC" if metric == "IPC" else "MPKI"),
-                improvement_pct=imp, noise_band_pct=band,
-                significant=sig, direction=direction))
+                improvement_pct=imp, direction=direction))
 
     # tier sub-scores = equal-weighted mean of member improvements present
     tier_scores: dict[str, float] = {}
@@ -272,8 +269,8 @@ def compute_score(baseline_runs: list[dict[str, float]],
 
 def _decide(score: float, ipc_imp: float, ipc_present: bool,
             results: list[MetricResult], cfg: dict) -> tuple[str, str]:
-    """Frontend policy: IPC (T0) is authoritative, then the weighted score,
-    with a noise band that prevents rejecting on measurement jitter."""
+    """Frontend policy: IPC (T0) is authoritative, then the weighted score.
+    All inputs are averages over the repetitions."""
     if not ipc_present:
         return ("NEUTRAL",
                 "IPC (T0) could not be computed — insufficient counters to judge a "
@@ -293,10 +290,10 @@ def _decide(score: float, ipc_imp: float, ipc_present: bool,
         return ("REJECT",
                 f"Weighted frontend score {score:+.3f} <= {cfg['score_reject']} "
                 f"(IPC {ipc_imp:+.2f}%); lower-tier frontend metrics regressed.")
-    # 4) Everything else is within noise / mixed -> do NOT reject on jitter.
+    # 4) Neither a clear regression nor a clear win -> stay NEUTRAL.
     return ("NEUTRAL",
-            f"Change is within the noise band (IPC {ipc_imp:+.2f}%, weighted score "
-            f"{score:+.3f}); no significant frontend regression or improvement.")
+            f"No decisive change (IPC {ipc_imp:+.2f}%, weighted score "
+            f"{score:+.3f}); within the ACCEPT/REJECT thresholds.")
 
 
 # ── Reporting ────────────────────────────────────────────────────────────────
@@ -322,16 +319,14 @@ def render_markdown(s: Score) -> str:
         L.append(f"| {t} | {ms} | {w:.2f} | "
                  f"{(f'{sub:+.3f}' if sub is not None else 'n/a')} |")
     L.append("")
-    L.append("### Per-metric detail")
-    L.append("| Tier | Metric | Baseline | Patched | Improvement | Noise band | Verdict |")
-    L.append("|------|--------|---------:|--------:|------------:|-----------:|:-------:|")
-    arrow = {"better": "better", "worse": "worse", "noise": "noise", "n/a": "n/a"}
+    L.append("### Per-metric detail (means over all repetitions)")
+    L.append("| Tier | Metric | Baseline | Patched | Improvement | Direction |")
+    L.append("|------|--------|---------:|--------:|------------:|:---------:|")
     for r in s.metrics:
         fb = f"{r['baseline']:.4f}" if r["unit"] == "IPC" else f"{r['baseline']:.3f}"
         fp = f"{r['patched']:.4f}" if r["unit"] == "IPC" else f"{r['patched']:.3f}"
         L.append(f"| {r['tier']} | {r['metric']} | {fb} | {fp} | "
-                 f"{r['improvement_pct']:+.2f}% | ±{r['noise_band_pct']:.2f}% | "
-                 f"{arrow.get(r['direction'], r['direction'])} |")
+                 f"{r['improvement_pct']:+.2f}% | {r['direction']} |")
     if s.missing_metrics:
         L.append("")
         L.append(f"> Missing counters (metric skipped): {', '.join(s.missing_metrics)}. "
