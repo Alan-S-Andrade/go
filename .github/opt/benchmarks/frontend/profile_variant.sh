@@ -102,6 +102,18 @@ ETCD_PATH_DIR="${ETCD_BIN:+$(dirname "$ETCD_BIN")}"
 # variant's go, the configured ETCD_DIR, and the standard sudo secure_path dirs.
 RUN_PATH="${ETCD_PATH_DIR:+$ETCD_PATH_DIR:}$GOROOT/bin:$ETCD_DIR:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
+# resolve_tool <name> -- echo the first executable <name> found across the etcd
+# tool directories (ETCD_DIR, the resolved etcd's dir, $HOME/etcd/bin) or PATH.
+# These tools (benchmark, etcdctl) are provisioned next to the etcd binary, which
+# is not always ETCD_DIR — so look in every plausible location.
+resolve_tool() {
+  local name="$1" c
+  for c in "$ETCD_DIR/$name" "${ETCD_PATH_DIR:+$ETCD_PATH_DIR/$name}" "$HOME/etcd/bin/$name"; do
+    [ -n "$c" ] && [ -x "$c" ] && { echo "$c"; return 0; }
+  done
+  command -v "$name" 2>/dev/null || true
+}
+
 echo "===================================================================="
 echo "profile_variant: VARIANT=$VARIANT  go=$("$GO" version 2>/dev/null || echo "$GO")"
 echo "  KUBE_SRC=$KUBE_SRC  ETCD_DIR=$ETCD_DIR  REPORT_ROOT=$REPORT_ROOT"
@@ -262,8 +274,12 @@ apiserver() {
 etcd_bench() {
   local d="$REPORT_ROOT/etcd/$VARIANT"; mkdir -p "$d"
   local server="$BUILD/etcd-server.$VARIANT"
-  local bench="$ETCD_DIR/benchmark"
-  local etcdctl="$ETCD_DIR/etcdctl"
+  # The benchmark load tool and etcdctl are provisioned next to the etcd binary,
+  # which may be ETCD_DIR or the directory of the resolved etcd (ETCD_PATH_DIR,
+  # e.g. ~/etcd/bin) — they do not always agree. Resolve each across candidates.
+  local bench etcdctl
+  bench="$(resolve_tool benchmark)"
+  etcdctl="$(resolve_tool etcdctl)"
   local ep="127.0.0.1:23790"
   local purl="http://127.0.0.1:23800"
   local curl_="http://127.0.0.1:23790"
@@ -271,8 +287,11 @@ etcd_bench() {
   if [ ! -d "$ETCD_SRC/server" ]; then
     echo "  etcd source missing ($ETCD_SRC) — skipping etcd workload."; return 0
   fi
-  if [ ! -x "$bench" ]; then
-    echo "  etcd benchmark tool missing ($bench) — skipping etcd workload."; return 0
+  if [ -z "$bench" ] || [ ! -x "$bench" ]; then
+    echo "  etcd benchmark tool missing (looked in ETCD_DIR=$ETCD_DIR, ${ETCD_PATH_DIR:-?}, \$HOME/etcd/bin, PATH) — skipping etcd workload."; return 0
+  fi
+  if [ -z "$etcdctl" ] || [ ! -x "$etcdctl" ]; then
+    echo "  etcdctl missing (looked in ETCD_DIR=$ETCD_DIR, ${ETCD_PATH_DIR:-?}, \$HOME/etcd/bin, PATH) — skipping etcd workload."; return 0
   fi
 
   echo "==> [$VARIANT] building etcd server from source"
