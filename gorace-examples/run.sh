@@ -5,9 +5,9 @@ set -e
 # on modern toolchains.
 export GO111MODULE=off
 
-# NOTE: Listing 1 (loopIndexVariableCapture.go) no longer races on Go 1.22+,
-# because the loop variable is now scoped per-iteration. It is kept for
-# historical reference; expect no "DATA RACE" for it on modern Go.
+# NOTE: Listing 1 is written with an explicit shared loop-carried variable so
+# it still demonstrates the paper's capture race on Go 1.22+, where range
+# variables are otherwise scoped per iteration.
 
 #listing 1
 echo "----------------"

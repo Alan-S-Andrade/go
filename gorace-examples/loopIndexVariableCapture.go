@@ -1,14 +1,39 @@
 package main
 
+import (
+	"runtime"
+	"sync"
+)
+
+//go:noinline
 func processJob(job int) {
-	// do something
+	if job == -1 {
+		panic("unreachable")
+	}
 }
 
 func main() {
 	jobs := [2]int{1, 2}
-	for job := range jobs {
+	var job int
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+
+	for _, next := range jobs {
+		job = next
+		wg.Add(1)
 		go func() {
-			processJob(job)
+			defer wg.Done()
+			<-start
+			for i := 0; i < 100000; i++ {
+				processJob(job)
+			}
 		}()
 	}
+
+	close(start)
+	for i := 0; i < 100000; i++ {
+		job = jobs[i%len(jobs)]
+		runtime.Gosched()
+	}
+	wg.Wait()
 }
