@@ -1495,6 +1495,65 @@ func (s *state) instrumentMove(t *types.Type, dst, src *ssa.Value) {
 	}
 }
 
+// instrumentAsmCallArgs conservatively records, for -race builds, that an
+// assembly-implemented callee may write through its pointer arguments. ssagen
+// instruments only the memory operations it lowers in Go SSA, so a store
+// performed through a pointer inside an opaque assembly body is never recorded
+// in the detector's shadow memory; if another goroutine touches the same
+// location from ordinary Go, only one of the two conflicting accesses is seen
+// and the race is missed (see gorace-examples/undetected/asmwrite).
+//
+// To bound the blast radius (for now) this targets only a hand-written,
+// same-package assembly stub: a static OCALLFUNC callee in the local package
+// whose ir.Func has no Go body, is not an ABI/generic wrapper, and is not a
+// generic instantiation (instantiation symbols contain '['). Imported callees
+// have a nil Func, so at the single call site that invokes this, callArgs is
+// exactly the parameter list in order. Each pointer argument's full pointee is
+// treated as written, mirroring instrument2's racewriterange path. Packages
+// whose assembly already cooperates with the detector (runtime, the atomic
+// packages) are excluded to avoid double-reporting.
+func (s *state) instrumentAsmCallArgs(name *ir.Name, ft *types.Type, argVals []*ssa.Value) {
+	if !s.instrumentMemory || !base.Flag.Race {
+		return
+	}
+	if name == nil || name.Func == nil || len(name.Func.Body) != 0 {
+		return // dynamic callee, imported callee, or a real Go body (already instrumented)
+	}
+	if name.Func.ABIWrapper() {
+		return
+	}
+	sym := name.Sym()
+	if sym.Pkg != types.LocalPkg || strings.Contains(sym.Name, "[") {
+		return // not a local hand-written stub (e.g. a generic instantiation)
+	}
+	switch sym.Pkg.Path {
+	case "runtime", "sync/atomic", "internal/runtime/atomic":
+		return
+	}
+	if ft.HasShape() || ft.IsFullyInstantiated() {
+		return
+	}
+	for i := 0; i < ft.NumParams() && i < len(argVals); i++ {
+		pt := ft.Param(i).Type
+		if !pt.IsPtr() {
+			continue
+		}
+		elem := pt.Elem()
+		if elem == nil || elem.HasShape() {
+			continue // unsafe.Pointer, or a not-statically-sized shape type
+		}
+		w := elem.Size()
+		if w <= 0 {
+			continue
+		}
+		addr := argVals[i]
+		if addr == nil || ssa.IsSanitizerSafeAddr(addr) {
+			continue
+		}
+		s.rtcall(ir.Syms.Racewriterange, true, nil, addr, s.constInt(types.Types[types.TUINTPTR], w))
+	}
+}
+
 func (s *state) instrument2(t *types.Type, addr, addr2 *ssa.Value, kind instrumentKind) {
 	if !s.instrumentMemory {
 		return
@@ -4972,6 +5031,7 @@ func (s *state) call(n *ir.CallExpr, k callKind, returnResultAddr bool, deferExt
 	var dextra *ssa.Value    // defer extra arg
 	var rcvr *ssa.Value      // receiver to set
 	fn := n.Fun
+	var staticCalleeName *ir.Name // static OCALLFUNC callee, for asm-stub race instrumentation
 	var ACArgs []*types.Type    // AuxCall args
 	var ACResults []*types.Type // AuxCall results
 	var callArgs []*ssa.Value   // For late-expansion, the args themselves (not stored, args to the call instead).
@@ -4988,6 +5048,7 @@ func (s *state) call(n *ir.CallExpr, k callKind, returnResultAddr bool, deferExt
 	case ir.OCALLFUNC:
 		if (k == callNormal || k == callTail) && fn.Op() == ir.ONAME && fn.(*ir.Name).Class == ir.PFUNC {
 			fn := fn.(*ir.Name)
+			staticCalleeName = fn
 			calleeLSym = callTargetLSym(fn)
 			if buildcfg.Experiment.RegabiArgs {
 				// This is a static call, so it may be
@@ -5111,6 +5172,18 @@ func (s *state) call(n *ir.CallExpr, k callKind, returnResultAddr bool, deferExt
 
 		for i, n := range args {
 			callArgs = append(callArgs, s.putArg(n, t.Param(i).Type))
+		}
+
+		// For -race builds, conservatively record that an assembly-implemented
+		// callee may write through its pointer arguments. ssagen instruments
+		// only Go-level memory ops, so stores performed inside an assembly body
+		// are otherwise invisible to the detector (see the asmwrite evasion
+		// kernel under gorace-examples/undetected). Scoped to same-package
+		// assembly stubs: imported callees have a nil Func, so callArgs aligns
+		// with the function params here (no receiver/closure prepended for a
+		// normal static call).
+		if (k == callNormal || k == callTail) && rcvr == nil && closure == nil {
+			s.instrumentAsmCallArgs(staticCalleeName, t, callArgs)
 		}
 
 		callArgs = append(callArgs, s.mem())
