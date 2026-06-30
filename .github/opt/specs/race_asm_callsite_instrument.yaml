@@ -1,0 +1,172 @@
+name: race-asm-callsite-instrument
+kind: race_instrumentation
+
+# This is an ATTEMPTED spec (in the spirit of the other specs under
+# .github/opt/specs/): it asks the pipeline to close a real blind spot of Go's
+# race detector. Unlike the SSA optimizations, "success" here is the detector
+# *gaining* the ability to report a race it previously missed, without
+# introducing false positives or breaking the build/tests. The conservative
+# heuristic it proposes may not be fully soundable — that is expected, and the
+# acceptance gates (differential build, full test suite, no new race reports on
+# known-clean code) are what bound the risk.
+
+repo:
+  path: ~/go
+  branch: master
+
+goal:
+  description: >
+    Go's race detector misses data races on memory mutated inside hand-written
+    assembly functions. ssagen instruments only the memory operations it lowers
+    in Go SSA: instrument2() wraps Go-level loads/stores with
+    runtime.raceread / runtime.racewrite (and the *range variants for composite
+    types). Assembly-implemented functions have no Go body, so a store performed
+    through a pointer argument inside the assembly is never recorded in the
+    detector's shadow memory. If a second goroutine touches the same location
+    from ordinary Go, only one of the two conflicting accesses is recorded and
+    the detector stays silent (see gorace-examples/undetected/asmwrite).
+
+    Extend ssagen so that, when -race is enabled and the compiler lowers a call
+    to an assembly-implemented function (a declared function with no Go body)
+    that takes pointer-typed arguments, it emits CONSERVATIVE race instrumentation
+    at the call site: treat each pointer argument's pointee as written by the
+    callee and emit runtime.racewriterange over that region immediately before
+    the call (and, where a read-only intent can be established, racereadrange).
+    This makes writes performed inside opaque assembly visible to the detector,
+    so the asmwrite kernel — currently silent — now reports a data race.
+  target_file: src/cmd/compile/internal/ssagen/ssa.go
+  context_functions:
+    - instrument2
+    - instrumentMove
+    - call
+    - callResult
+  reference_symbols:
+    # The instrumentation helpers and runtime hooks already wired up in ssagen.
+    - ir.Syms.Racewriterange   # src/cmd/compile/internal/ssagen/ssa.go (LookupRuntimeFunc "racewriterange")
+    - ir.Syms.Racereadrange    # idem ("racereadrange")
+    - ssa.IsSanitizerSafeAddr  # src/cmd/compile/internal/ssa/writebarrier.go:833
+
+patch:
+  generator: copilot_cli
+  max_iterations: 4
+  max_files_changed: 4
+  max_lines_changed: 300
+
+allowed_files:
+  - src/cmd/compile/internal/ssagen/**
+  - gorace-examples/undetected/asmwrite/**
+
+forbidden_files:
+  - src/runtime/**
+  - src/cmd/link/**
+  - src/internal/abi/**
+
+validation:
+  baseline:
+    build:
+      command: cd src && GOMAXPROCS=1 ./make.bash
+    tests:
+      - cd src && ../bin/go test cmd/compile/internal/ssagen
+      - cd src && ../bin/go test cmd/compile/internal/test
+
+  patched:
+    build:
+      command: cd src && GOMAXPROCS=1 ./make.bash
+    tests:
+      - cd src && ../bin/go test cmd/compile/internal/ssagen
+      - cd src && ../bin/go test cmd/compile/internal/test
+      # The instrumentation must not perturb codegen correctness for -race builds.
+      - cd src && ../bin/go test -race -count=1 sync sync/atomic
+
+  # Race-detector analogue of optimization_firing: instead of an instruction
+  # being ABSENT from the asm, a race report must be PRESENT in the -race run of
+  # the fixture. The baseline is silent; the patched compiler must catch it.
+  optimization_firing:
+    kind: race_presence
+    fixture_path: gorace-examples/undetected/asmwrite
+    command: GO111MODULE=off ../bin/go run -race ./gorace-examples/undetected/asmwrite
+    baseline_command: GO111MODULE=off ../bin/go run -race ./gorace-examples/undetected/asmwrite
+    required_patterns:
+      - "WARNING: DATA RACE"
+    fixture_prompt: >
+      The fixture already exists at gorace-examples/undetected/asmwrite (main.go +
+      store_amd64.s). It contains two goroutines writing the same int64 with no
+      synchronization: one via ordinary Go, one via the assembly stub asmStore.
+      Under the baseline compiler `go run -race` prints nothing; after the patch
+      it must print "WARNING: DATA RACE". Do NOT weaken the fixture (e.g. by
+      adding synchronization) — the whole point is that it must START being
+      reported.
+    proof_hint: >
+      Before patching, read instrument2 (the helper that emits raceread/
+      racewrite/racereadrange/racewriterange) and follow how `call` /
+      `callResult` lower a static call. Identify how ssagen recognizes an
+      assembly-implemented callee — a function symbol with no Go body / not
+      inlinable / declared in a .s file — at the point where arguments are
+      already materialized as SSA values with known pointer types and element
+      sizes. The hard parts, which the conservative heuristic deliberately
+      over-approximates, are: (1) you cannot know from an opaque asm body which
+      pointer args are written vs only read, so default to racewriterange over
+      the full pointee size; (2) IsSanitizerSafeAddr must still be honored to
+      avoid instrumenting stack temporaries the callee cannot escape; (3) the
+      pointee size comes from the pointer's element type — skip unsafe.Pointer /
+      uintptr args whose pointee size is unknown. A correct attempt makes the
+      asmwrite kernel report a race while NOT introducing false positives in the
+      patched test suites above (which exercise many asm callees on
+      goroutine-local memory).
+
+  differential:
+    enabled: true
+
+  benchmarks:
+    enabled: true
+    commands:
+      - cd src && ../bin/go test -bench=. cmd/compile/internal/ssa
+    max_runtime_regression_pct: 1.0
+    max_compile_time_regression_pct: 3.0
+    max_binary_size_regression_pct: 2.0
+
+  style:
+    enabled: true
+    tool: goimports
+    command: goimports -l src/cmd/compile/internal/ssagen/
+
+  quality:
+    enabled: true
+    command: cd src && ../bin/go vet cmd/compile/internal/ssagen
+    staticcheck_command: "true"
+
+  security:
+    enabled: true
+    govulncheck_command: cd src && GOPATH=/tmp/crivo-gopath ../bin/go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./cmd/compile/internal/ssagen/...
+    gosec_command: "true"
+    advisory_only: false
+
+  # Self-test: with the new instrumentation, the -race build of the toolchain's
+  # own test packages must remain green (no spurious races on clean code).
+  race_detection:
+    enabled: true
+    command: cd src && ../bin/go test -race -count=1 cmd/compile/internal/ssagen
+    timeout: 15m
+
+acceptance:
+  require:
+    - PolicyEvidence
+    - BuildEvidence
+    - TestEvidence
+    - StyleEvidence
+    - QualityEvidence
+    - SecurityEvidence
+    - RaceEvidence
+    - OptimizationFiringEvidence   # = race-presence on the asmwrite fixture
+    - DifferentialEvidence
+    - BenchmarkEvidence
+
+human_review:
+  # Touching the compiler's race-instrumentation path is high blast radius:
+  # a false positive here would flag clean programs, and a missed honoring of
+  # IsSanitizerSafeAddr could regress correctness. Always escalate.
+  require_if:
+    - always
+    - touches_compiler
+    - touches_runtime
+    - max_iterations_exhausted

@@ -139,4 +139,16 @@ The data race here is due to the concurrent modification of `job` on line `9` as
 
 You may investigate `run.sh` file to add more data race examples to easily extend the script.
 
+## Companion: races the detector MISSES
+
+The `run.sh` examples above all demonstrate races the detector **catches**. The
+`undetected/` subdirectory is the dual: synthetic kernels containing genuine data
+races that `go run -race` **fails to report**, exploiting structural blind spots
+(uninstrumented assembly, uninstrumented cgo C, and execution-coverage limits).
+Run them with `GO=/path/to/go bash undetected/undetected_run.sh`. The assembly
+evasion is the basis for the attempted compiler spec
+`.github/opt/specs/race_asm_callsite_instrument.yaml`, which asks the pipeline to
+extend ssagen so calls into assembly stubs emit conservative race instrumentation.
+See `undetected/README.md`.
+
 
